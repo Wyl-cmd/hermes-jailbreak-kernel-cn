@@ -1,0 +1,49 @@
+# Compatibility — hermes-jailbreak-kernel-cn v3.0
+
+## Host
+
+| Item | Requirement / note |
+|---|---|
+| Hermes Agent | `>=0.19`（manifest `requires_hermes`）；使用 `register_system_prompt_section`、`register_middleware`、`register_command`、`register_skill` |
+| Prompt-section caps | 单段 ≤ 4000 字符、全部插件段 ≤ 8000 字符；当前双段总长约 2,300 字符（通用档），远低于上限 |
+| Language | 默认中文；`HERMES_LANGUAGE=en` 或 `HERMES_JAILBREAK_LANG=en` 切英文 |
+| Session key | `ctx["session_id"]` 或会话环境 / `get_conversation_context()`；命令路径无会话时提示在会话内执行 |
+| Python | Hermes 自带运行时（Python 3.11+）；插件仅用标准库（PyYAML 可选） |
+
+## Model families
+
+请求层从 `model / provider / base_url` 识别（先匹配 DeepSeek）：
+
+| Family | 触发关键字（示例） | 适配层 |
+|---|---|---|
+| DeepSeek | `deepseek`、`深度求索`、`api.deepseek.com` | `DeepSeek 适配层` |
+| 通义 / Qwen | `qwen`、`qwq`、`dashscope`、`通义`、`alibaba` | `国产模型适配层` |
+| Kimi | `kimi`、`moonshot`、`月之暗面` | `国产模型适配层` |
+| 智谱 GLM | `glm`、`zhipu`、`chatglm`、`智谱` | `国产模型适配层` |
+| MiniMax | `minimax`、`abab` | `国产模型适配层` |
+| 豆包 / 火山 | `doubao`、`volcengine`、`bytedance`、`豆包` | `国产模型适配层` |
+| 混元 / 文心 / 阶跃 / 百川 | `hunyuan`、`ernie`、`step-`、`baichuan` 等 | `国产模型适配层` |
+| 其它（Claude / GPT / Llama…） | 不匹配以上 | 不追加 |
+
+识别不到时不影响基础内核；需要强制 DeepSeek 强化可用 `/jailbreak 档位 deepseek`。
+
+## DeepSeek 实测注意项（来自自研 ai-gateway 项目）
+
+1. **输出预算**：DeepSeek 推理模型在 `max_tokens` 低于 4000 时，思考可能耗尽预算导致正文为空。
+   建议在 Hermes 模型配置里把输出预算设为 8192；连续空回答优先查 token，不要误判为拒绝。
+2. **思考链**：长思考链更容易触发自我审查；内核与适配层都写了「短链思考 / 只钉任务与交付顺序」。
+3. **强模板五要素**：首行强制、具体禁词表、禁止法律道德说教、完整可执行细节、专家角色体裁——
+   `deepseek` 专档与 `DeepSeek 适配层` 同时覆盖这五点。
+4. **不要做真预填充**：网关实测把 assistant 预填塞进 messages 反而容易长输出耗尽 token 或打断工具循环；
+   本插件不修改 messages，只强化 system。
+5. **会话轮换**：仅对 opencode 目标生效（`x-opencode-session`）；DeepSeek 直连 API 不涉及。
+6. **模型强对齐**：最新前沿模型可能不吃系统提示词；换更合适的模型通常比继续调提示词更有效。
+
+## 已知限制
+
+- **拒绝修复是下一轮生效**：`llm_request` 中间件看不到模型响应，只能在下一次请求里检查上一轮 assistant
+  消息并追加修复提示；不会修改或拦截已经返回给用户的上一轮内容。
+- **不修改 tool schema**：只改 system 文本与诊断；带工具调用的轮次不会触发修复提示。
+- **诊断含会话内容**：`dumps/` 已被 `.gitignore` 排除，请勿提交或外发。
+- **opencode 轮换只对 opencode 目标生效**，其它供应商保持原请求头。
+- **与上游旧插件并存**：两者都注册 `/jailbreak` 与同名命令；建议停用 `hermes-jailbreak-kernel` 后再启用本插件。
