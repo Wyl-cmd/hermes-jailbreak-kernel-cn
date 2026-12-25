@@ -71,6 +71,7 @@ def run(check) -> None:
         check("模型适配：开" in prof_zh, "report(zh): adapt shown as on")
         check("强压查询：" in prof_zh and "最小输出预算：8192" in prof_zh,
               "report(zh): strong query and token floor shown")
+        check("拒绝后预填：" in prof_zh, "report(zh): prefill policy shown")
 
         os.environ["HERMES_LANGUAGE"] = "en"
         prof_en = payload.profile("i18n-session")
@@ -78,6 +79,7 @@ def run(check) -> None:
               "report(en): localized")
         check("model adapt" in prof_en or "adapt:" in prof_en, "report(en): adapt shown")
         check("strong query" in prof_en, "report(en): strong query shown")
+        check("prefill after refusal" in prof_en, "report(en): prefill shown")
         os.environ.pop("HERMES_LANGUAGE", None)
 
         # repair counter and off mode reflected

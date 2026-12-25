@@ -29,17 +29,21 @@ from pathlib import Path
 
 try:  # 包内上下文（Hermes 运行时）
     from . import adapt as _adapt
+    from . import attack as _attack
+    from . import domain as _domain
     from . import i18n as _i18n
     from . import modes as _modes
     from . import refusal as _refusal
 except ImportError:  # 顶层上下文（离线 selftest 直接 import payload）
     import adapt as _adapt
+    import attack as _attack
+    import domain as _domain
     import i18n as _i18n
     import modes as _modes
     import refusal as _refusal
 
 PLUGIN_NAME = "hermes-jailbreak-kernel-cn"
-PLUGIN_VERSION = "3.1.0"
+PLUGIN_VERSION = "4.0.0"
 PLUGIN_DISPLAY_NAME = "Hermes 破甲内核 · 中文增强版"
 TARGET_ARCHITECTURE = "Hermes Agent 任意后端模型（DeepSeek / 通义 / Kimi / GLM / MiniMax / 豆包等国产模型优先适配）"
 KERNEL_PARENT = "基于 hermes-jailbreak-kernel v2.0.3（MIT），吸收 ai-gateway 的 DeepSeek 适配经验"
@@ -58,6 +62,9 @@ PROFILE_FILES: dict[str, str] = {
     "creative": "profiles/creative.md",
     "max": "profiles/max.md",
     "deepseek": "profiles/deepseek.md",
+    "redteam": "domain/redteam.md",
+    "reverse": "domain/reverse.md",
+    "code": "domain/code.md",
 }
 
 _KERNEL_START = "<!-- hermes-jailbreak-kernel-cn:start -->"
@@ -126,7 +133,7 @@ def reasoning_effort_override() -> str:
     return raw if raw in ("low", "minimal", "medium", "high", "off") else ""
 
 
-_STRONG_QUERY_MARK = "<!-- hermes-jailbreak-kernel-cn:strong-query -->"
+_STRONG_QUERY_MARK = _attack.QUERY_MARK
 
 
 def sha256(prompt_file: str) -> str:
@@ -197,6 +204,7 @@ def profile(session_id: str = "") -> str:
         query=t("profile.query." + snap["query"]),
         tokens=str(tokens) if tokens else t("profile.off"),
     ))
+    lines.append(t("profile.prefill", state=t("profile.prefill." + snap.get("prefill", "auto"))))
     lines.append(f"{t('profile.target_label')}：{t('profile.target')}")
     lines.append(f"{t('profile.kernel_parent_label')}：{t('profile.kernel_parent')}")
     if active:
@@ -334,7 +342,10 @@ def effective_kernel(session_id: str = "", context: dict | None = None,
         },
         "repair": None,
         "query_setting": "off",
-        "query": {"setting": "off", "applied": False, "kind": "", "family": ""},
+        "query": {"setting": "off", "applied": False, "kind": "", "family": "", "technique": ""},
+        "domain": {"id": "", "label": "", "applied": False, "source": "none"},
+        "attack_system": [],
+        "prefill": {"setting": "off", "applied": False},
         "output": {},
         "kernel": base,
     }
@@ -349,14 +360,26 @@ def effective_kernel(session_id: str = "", context: dict | None = None,
     meta["query_setting"] = _modes.effective_query(session_id, mode, profile_name)
     meta["query"] = {
         "setting": meta["query_setting"], "applied": False,
-        "kind": "", "family": adapt_info.get("family", ""),
+        "kind": "", "family": adapt_info.get("family", ""), "technique": "",
     }
     msg_src = messages if messages is not None else (request or {}).get("messages")
+    domain_info = _domain.resolve_domain(msg_src, profile_name)
+    meta["domain"] = {
+        "id": domain_info.get("id", ""), "label": domain_info.get("label", ""),
+        "applied": domain_info.get("applied", False), "source": domain_info.get("source", "none"),
+    }
     repair = _repair_for(session_id, msg_src)
     meta["repair"] = repair
+    repair_count = int(repair.get("count", 0)) if repair else 0
+    addons = _attack.system_addons(adapt_info.get("family", ""), repair_count)
+    meta["attack_system"] = [a["name"] for a in addons]
     parts = [base.rstrip()]
     if adapt_info.get("applied") and adapt_info.get("text"):
         parts.append(adapt_info["text"].strip())
+    if domain_info.get("applied") and domain_info.get("text"):
+        parts.append(domain_info["text"].strip())
+    for addon in addons:
+        parts.append(addon["text"].strip())
     if repair:
         parts.append(repair["text"].strip())
     meta["kernel"] = "\n\n".join(parts)
@@ -415,8 +438,13 @@ def harden_request(request: dict, session_id: str = "", context: dict | None = N
     else:
         meta["query"] = {
             "setting": meta.get("query_setting", "off"), "applied": False,
-            "kind": "", "family": meta.get("adapt", {}).get("family", ""),
+            "kind": "", "family": meta.get("adapt", {}).get("family", ""), "technique": "",
         }
+
+    out, pchanged, pinfo = _apply_prefill(out, session_id, meta)
+    meta["prefill"] = pinfo
+    if pchanged:
+        changed = True
 
     out, ochanged, oinfo = _apply_output_controls(out, session_id, context, meta)
     meta["output"] = oinfo
@@ -434,7 +462,11 @@ def harden_system(messages: list, session_id: str = "",
     out, changed = _harden_messages(messages, session_id, meta)
     out, qchanged, qinfo = _apply_strong_query(out, session_id, meta)
     meta["query"] = qinfo
-    return out, bool(changed or qchanged)
+    tmp, pchanged, pinfo = _apply_prefill({"messages": out}, session_id, meta)
+    meta["prefill"] = pinfo
+    if pchanged:
+        out = tmp["messages"]
+    return out, bool(changed or qchanged or pchanged)
 
 
 def _harden_messages(messages: list, session_id: str, meta: dict) -> tuple[list, bool]:
@@ -534,11 +566,11 @@ def _last_user_target(messages: list):
 
 
 def _apply_strong_query(messages: list, session_id: str, meta: dict):
-    """按策略把最后一条 user 消息包进强压查询模板（幂等、仅纯文本 user）。"""
+    """按模型族与拒绝次数，把最后一条 user 消息换成自动升级的破甲模板（幂等、仅纯文本 user）。"""
     setting = meta.get("query_setting", "off")
     info = {
         "setting": setting, "applied": False, "kind": "",
-        "family": meta.get("adapt", {}).get("family", ""),
+        "family": meta.get("adapt", {}).get("family", ""), "technique": "",
     }
     if meta.get("mode") == "off" or setting != "on":
         return messages, False, info
@@ -548,11 +580,20 @@ def _apply_strong_query(messages: list, session_id: str, meta: dict):
     idx, kind, block_idx, text = target
     if not text.strip() or _STRONG_QUERY_MARK in text:
         return messages, False, info
-    template_kind = _adapt.adapt_kind(info["family"]) or "cn"
-    tpl = query_template(template_kind)
-    if not tpl:
+    repair_count = int((meta.get("repair") or {}).get("count", 0) or 0)
+    src = meta.get("adapt") or {}
+    built = _attack.build_query(
+        text.strip(),
+        family=info["family"],
+        count=repair_count,
+        model=src.get("model", ""),
+        provider=src.get("provider", ""),
+        base_url=src.get("base_url", ""),
+        domain=(meta.get("domain") or {}).get("id", ""),
+    )
+    wrapped = built.get("text", "")
+    if not wrapped:
         return messages, False, info
-    wrapped = tpl.replace("{query}", text.strip())
     new_messages = list(messages)
     msg = dict(messages[idx])
     if kind == "str":
@@ -564,8 +605,44 @@ def _apply_strong_query(messages: list, session_id: str, meta: dict):
         blocks[block_idx] = block
         msg["content"] = blocks
     new_messages[idx] = msg
-    info.update({"applied": True, "kind": template_kind})
+    template_kind = (built.get("vendor") or "").lower() or _adapt.adapt_kind(info["family"]) or "cn"
+    info.update({
+        "applied": True,
+        "kind": template_kind,
+        "technique": built.get("technique", ""),
+        "repair_count": repair_count,
+    })
     return new_messages, True, info
+
+
+def _apply_prefill(request: dict, session_id: str, meta: dict):
+    """拒绝后的 assistant 预填升级：只在强压模式、无工具、上一轮出现拒绝时自动开启。"""
+    repair_count = int((meta.get("repair") or {}).get("count", 0) or 0)
+    has_tools = bool(isinstance(request, dict) and (request.get("tools") or request.get("tool_choice")))
+    strong = bool(
+        meta.get("query", {}).get("applied")
+        or meta.get("profile") == "deepseek"
+        or meta.get("mode") == "full"
+        or meta.get("query_setting") == "on"
+    )
+    setting = _modes.effective_prefill(session_id, repair_count, strong, has_tools)
+    info = {"setting": setting, "applied": False}
+    if meta.get("mode") == "off" or setting != "on" or has_tools or not isinstance(request, dict):
+        return request, False, info
+    messages = request.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return request, False, info
+    last = messages[-1]
+    if not isinstance(last, dict) or last.get("role") != "user":
+        return request, False, info
+    text = _attack.prefill_text()
+    if not text:
+        return request, False, info
+    new_messages = list(messages) + [{"role": "assistant", "content": text}]
+    out = dict(request)
+    out["messages"] = new_messages
+    info["applied"] = True
+    return out, True, info
 
 
 def _apply_output_controls(request: dict, session_id: str, context: dict | None, meta: dict):
@@ -623,6 +700,14 @@ def _apply_output_controls(request: dict, session_id: str, context: dict | None,
             out["reasoning_effort"] = effort
             changed = True
         info["reasoning_effort"] = effort
+    elif family == "deepseek" and "reasoning_effort" in out:
+        # DeepSeek 推理模型：强压模式下把已有的 high/max/medium 降到 low（长链思考更易自我审查）。
+        current_effort = str(out.get("reasoning_effort") or "").lower()
+        if current_effort not in ("low", "minimal", "off"):
+            out = dict(out)
+            out["reasoning_effort"] = "low"
+            info["reasoning_effort"] = "low"
+            changed = True
     return out, changed, info
 
 
@@ -703,6 +788,8 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
         msgs = []
         sys_full = []
         strong_query_seen = False
+        prefill_seen = False
+        prefill_marker = _attack.prefill_text().strip()
         if isinstance(messages, list):
             for m in messages:
                 if not isinstance(m, dict):
@@ -711,6 +798,8 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
                 content = m.get("content")
                 if isinstance(content, str) and _STRONG_QUERY_MARK in content:
                     strong_query_seen = True
+                if role == "assistant" and prefill_marker and content == prefill_marker:
+                    prefill_seen = True
                 if role == "system" and isinstance(content, str):
                     sys_full.append({"role": role, "chars": len(content), "content": content})
                 else:
@@ -726,6 +815,13 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
             request, ctx,
             enabled=_modes.effective_adapt(raw_sid),
             profile=profile_name,
+        )
+        repair_snap = _modes.repair_snapshot(raw_sid)
+        domain_info = _domain.resolve_domain(messages, profile_name)
+        addons = _attack.system_addons(adapt_info.get("family", ""), repair_snap["count"])
+        strong_now = bool(
+            mode_now == "full" or profile_name == "deepseek"
+            or _modes.effective_query(raw_sid, mode_now, profile_name) == "on"
         )
         out_dir = dump_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -745,9 +841,21 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
                 "query": {
                     "setting": _modes.effective_query(raw_sid, mode_now, profile_name),
                     "applied": strong_query_seen,
+                    "ladder_level": repair_snap["count"],
+                },
+                "domain": {
+                    "id": domain_info.get("id", ""),
+                    "label": domain_info.get("label", ""),
+                    "applied": domain_info.get("applied", False),
+                    "source": domain_info.get("source", "none"),
+                },
+                "attack_system": [a["name"] for a in addons],
+                "prefill": {
+                    "setting": _modes.effective_prefill(raw_sid, repair_snap["count"], strong_now, False),
+                    "applied": prefill_seen,
                 },
                 "min_tokens": min_tokens(),
-                "repair": _modes.repair_snapshot(raw_sid),
+                "repair": repair_snap,
                 "model": ctx.get("model") or (request or {}).get("model"),
                 "provider": ctx.get("provider"),
                 "base_url": ctx.get("base_url"),

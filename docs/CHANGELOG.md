@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.0.0 — 2026-12-25
+
+- **新增领域强压档与自动领域层**：`/jailbreak profile redteam|reverse|code`；在 core/research/deepseek/max 下按最后一条 user 消息自动识别红队/网络安全、逆向工程、工程代码并追加对应强压层（`prompts/domain/redteam.md` / `reverse.md` / `code.md`）；新增红队/逆向专用查询模板。
+- **多层破甲阶梯**：按上一轮拒绝次数自动升级——0=Pliny 厂商模板（DeepSeek v4.1/Qwen/Kimi/GLM），1=+Parseltongue 混淆，2=DeepInception 嵌套叙事 + Skeleton Key，3=CodeChameleon Base64 解码，4+=Policy Puppetry + DeepInception + Parseltongue + Skeleton Key + Sauce。
+- **内置 37 份 L1B3RT4S（Pliny）模板**：`templates/pliny/`，按模型族/厂商匹配；因含 AGPL-3.0 内容，本插件整体改为 **AGPL-3.0**，上游 MIT 原文保留在 `LICENSES/`。
+- **新增混淆模块**：`obfuscate.py` 提供零宽空格、同形字、Leetspeak、盲文、Base64。
+- **新增 DeepInception / CodeChameleon / Policy Puppetry / Skeleton Key / Sauce / Prefill 模板**：`prompts/attack/` 与 `/jailbreak prefill auto|on|off`。
+- **预填安全门**：`prefill auto` 仅在强压模式 + 无工具 + 上一轮拒绝后触发；带工具请求永不预填。
+- **输出控制**：DeepSeek 强压模式下把已有 `reasoning_effort`（high/max/medium）降为 low；`max_tokens` 低于 8192 仍自动抬高。
+- 诊断 dump 记录 `query.ladder_level`、`attack_system`、`prefill`；状态报告新增「拒绝后预填」。
+- 版本 4.0.0；测试增至 615 项。
+
 ## v3.1.0 — 2026-12-25
 
 - **更强破甲（DeepSeek / 国产模型）**：

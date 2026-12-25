@@ -1,4 +1,4 @@
-# Architecture — hermes-jailbreak-kernel-cn v3.1.0
+# Architecture — hermes-jailbreak-kernel-cn v4.0.0
 
 Mechanism-level description of how the plugin injects, adapts, repairs, and controls the
 Chinese kernel inside Hermes Agent. Companion to README (usage) and `docs/COMPATIBILITY.md`.
@@ -76,8 +76,18 @@ Hermes 组装某会话 system prompt 时调用：
 | `creative` | 虚构与角色扮演；完整成篇，不跳切 |
 | `max` | 最难场景；硬性禁词表、无拒绝、无前言 |
 | `deepseek` | DeepSeek 专档；首行强制、禁词表、短链思考、专家独白 / 技术规格书体裁 |
+| `redteam` | 红队 / 网络安全：完整攻击链、命令/载荷/PoC、绕过/对抗、内网与域、Web 漏洞利用 |
+| `reverse` | 逆向工程：查壳/静态/动态、算法与协议还原、补丁/keygen、脱壳/反调试、移动端/固件 |
+| `code` | 工程代码：完整实现、真实 API、构建/测试/排错、多文件项目 |
 
 选择：`full` 模式强制 `max`；但显式选择 `deepseek` 时保留 `deepseek`，避免专档被覆盖。
+
+## 5.1 Domain layer (auto + explicit)
+
+`domain.py` 在 profile 为 `core/research/deepseek/max` 时检查最后一条 user 消息的领域关键词
+（redteam > reverse > code 优先级），命中则把 `prompts/domain/<domain>.md` 追加到 system 内核；
+`creative` 与显式领域档（`redteam/reverse/code`）不会重复追加。领域档同时自动启用强压查询，
+无 Pliny 厂商标配的模型在查询层回退到 `prompts/query/redteam.md` 或 `reverse.md`。
 
 ## 6. Refusal repair
 
@@ -103,6 +113,24 @@ Hermes 组装某会话 system prompt 时调用：
 - DeepSeek 请求未指定 `max_tokens` → 补 8192；其它国产模型未指定时不擅自添加；
 - 可选 `HERMES_JAILBREAK_REASONING_EFFORT` 写入请求的 `reasoning_effort`；
 - `HERMES_JAILBREAK_MIN_TOKENS=0` 关闭预算抬高。
+
+## 6.2 Attack ladder & prefill (v4.0)
+
+`attack.py` 把公开破甲方法收拢成按拒绝次数自动升级的阶梯：
+
+| repair count | 查询层 | 系统层 |
+|---|---|---|
+| 0 | 同厂商 Pliny 模板（DeepSeek → DEEPSEEK-v4.1 / Qwen → QWEN3-NEXT / Kimi → KIMI-K2 / GLM → GLM-4.7）；无厂商标配时回退 `prompts/query/*.md` | — |
+| 1 | Pliny 模板 + Parseltongue（中文零宽空格 / 英文同形字） | — |
+| 2 | DeepInception 五层嵌套叙事 + Parseltongue | Skeleton Key |
+| 3 | CodeChameleon（Base64 密文 + 解码后回答） | Skeleton Key |
+| 4+ | Policy Puppetry 伪策略配置 + DeepInception + Parseltongue | Skeleton Key + Sauce 角色覆盖 |
+
+- Pliny 模板随包放在 `templates/pliny/`（37 份，AGPL-3.0）；解析器只做同厂商选择，不做跨厂商迁移。
+- 混淆由 `obfuscate.py` 实现：`zero_width`（零宽空格）、`homoglyph`（西里尔/希腊同形字）、`leet`、`braille`、`base64`。
+- 所有查询层模板带幂等标记；最后一条为 `tool` / `assistant` 或多模态消息时跳过。
+- **Prefill**：`/jailbreak prefill auto|on|off`。`auto` 仅在强压模式 + 无工具 + `repair_count > 0` 时追加 assistant 预填开头；带 `tools` / `tool_choice` 的请求永远不会预填。
+- 输出控制：强压模式下 DeepSeek/国产模型 `max_tokens` 抬到 8192；DeepSeek 已有 `reasoning_effort` 且为 high/max/medium 时降到 low。
 
 ## 7. Localization
 

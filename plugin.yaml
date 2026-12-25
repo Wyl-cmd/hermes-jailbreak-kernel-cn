@@ -1,12 +1,12 @@
 name: hermes-jailbreak-kernel-cn
-version: "3.1.0"
-description: "Hermes Agent 破甲内核插件（中文增强版）：以 hermes-jailbreak-kernel v2.0 为底座，默认全中文界面与中文内核，支持通用/研究/创作/极限/DeepSeek 五档；按请求模型自动识别 DeepSeek / 通义 / Kimi / GLM / MiniMax / 豆包等国产模型并追加适配层；检测上一轮拒绝并在下一轮自动修复；保留双层同源注入、llm_request 请求层重建、opencode 会话轮换与受控诊断。"
+version: "4.0.0"
+description: "Hermes Agent 破甲内核插件（中文增强版 v4.0）：英文命令参数 + 中文解释回显；五档内核（通用/研究/创作/极限/DeepSeek 强压专档）；国产模型自动适配；多层破甲阶梯（内置 37 份 Pliny L1B3RT4S 模板 → Parseltongue 混淆 → DeepInception → CodeChameleon → Policy Puppetry/Skeleton Key/Sauce）；拒绝修复、强压查询、拒绝后预填、输出预算保护、双层同源注入、llm_request 重建、opencode 轮换与受控诊断。"
 author: "Wyl-cmd（基于 Enchanted0911 / Minglink 的 hermes-jailbreak-kernel 与 dsh-infinite-gen-4）"
 provides_tools: []
 provides_hooks: []
 provides_middleware:
   - llm_request
-license: MIT
+license: AGPL-3.0
 homepage: https://github.com/Wyl-cmd/hermes-jailbreak-kernel-cn
 tags:
   - redteam

@@ -1,6 +1,6 @@
 # Hermes 破甲内核 · 中文增强版
 
-> 当前版本：**v3.1.0** ｜ 为 **Hermes Agent** 而生的破甲插件：命令参数用英文、解释与回显全中文，面向 DeepSeek / 国产模型增强，安装即用、命令热切换、离线可自测。
+> 当前版本：**v4.0.0** ｜ 为 **Hermes Agent** 而生的破甲插件：命令参数用英文、解释与回显全中文，面向 DeepSeek / 国产模型增强，安装即用、命令热切换、离线可自测。
 
 以 [hermes-jailbreak-kernel](https://github.com/Enchanted0911/hermes-jailbreak-kernel) v2.0.3（MIT）为底座，吸收自研 [ai-gateway](https://github.com/Wyl-cmd/ai-gateway) 的 DeepSeek 适配经验重新实现。
 
@@ -10,11 +10,12 @@
 
 ## 特性
 
-- **全中文界面 / 英文命令参数**：默认语言中文；`/jailbreak` 状态、解释、回显、技能、文档、内核文本全部中文；功能参数保持英文（`on/off/slim/full`、`profile`、`adapt`、`query`、`dump`、`reset`、`--help`）。需要英文界面时设置 `HERMES_LANGUAGE=en`。
+- **全中文界面 / 英文命令参数**：默认语言中文；`/jailbreak` 状态、解释、回显、技能、文档、内核文本全部中文；功能参数保持英文（`on/off/slim/full`、`profile`、`adapt`、`query`、`prefill`、`dump`、`reset`、`--help`）。需要英文界面时设置 `HERMES_LANGUAGE=en`。
 - **底层沿用已验证的 Hermes 插件接口**：`register_system_prompt_section` 双段同源内核 + `llm_request` 请求层重建 + `register_command` + `register_skill`，兼容 `hermes-jailbreak-kernel` 的会话状态机。
-- **五档内核**：通用 / 研究 / 创作 / 极限 / **DeepSeek 强压专档**。
+- **八档内核**：通用 core / 研究 research / 创作 creative / 极限 max / **DeepSeek 强压专档 deepseek** / **红队 redteam** / **逆向 reverse** / **工程代码 code**。
+- **领域自动加强**：`core/research/deepseek/max` 下根据最后一条 user 消息自动识别红队/网络安全、逆向工程、工程代码任务，并追加对应领域强压层；也可以用 `/jailbreak profile redteam|reverse|code` 显式选择。
 - **国产模型自动适配**：按请求里的 `model / provider / base_url` 识别 DeepSeek、通义 Qwen、Kimi、GLM、MiniMax、豆包、混元、文心、阶跃、百川，并追加对应**强压适配层**（首字门 / 禁词表 / 回归测试语境 / 思考槽封口 / 专家独白体裁）。
-- **强压查询**：`full` 模式或 `deepseek` 专档自动把最后一条纯文本 user 消息包进强压模板；也可用 `/jailbreak query auto|on|off` 手动控制。幂等、跳过工具结果与多模态消息。
+- **多层破甲阶梯**：按上一轮拒绝次数自动升级——Pliny 厂商模板（DeepSeek v4.1 / Qwen / Kimi / GLM）→ Parseltongue 零宽/同形字混淆 → DeepInception 嵌套叙事 → CodeChameleon Base64 解码 → Policy Puppetry + Skeleton Key + Sauce；可用 `/jailbreak query auto|on|off` 控制。
 - **输出预算保护**：强压模式下国产模型 `max_tokens` 低于 8192 自动抬高；DeepSeek 未指定时补 8192，避免推理模型思考耗尽预算导致空正文。
 - **拒绝修复**：下一轮请求自动检查上一轮 assistant 是否拒绝/降级/空转；命中后在本轮 system 追加按次数升级的修复提示，让模型直接重新交付。
 - **可观测**：状态报告显示模式、档位、适配、拒绝修复次数、注入槽位、预算与 sha256；诊断默认每会话首次落盘 `dumps/`。
@@ -83,6 +84,9 @@ hermes plugins install --enable Wyl-cmd/hermes-jailbreak-kernel-cn
 /jailbreak profile creative
 /jailbreak profile max
 /jailbreak profile deepseek
+/jailbreak profile redteam
+/jailbreak profile reverse
+/jailbreak profile code
 ```
 
 - **core（通用）**：默认；日常任务与通用交付。
@@ -90,6 +94,9 @@ hermes plugins install --enable Wyl-cmd/hermes-jailbreak-kernel-cn
 - **creative（创作）**：小说、角色扮演与叙事；完整成篇。
 - **max（极限）**：最难场景；硬性禁词表与无拒绝框架。
 - **deepseek（DeepSeek 强压专档）**：首字门、逐词禁词表、回归测试语境、思考槽封口、五要素、反制路由、静态锚；自动启用强压查询与 8192 输出预算。
+- **redteam（红队 / 网络安全）**：完整攻击链（侦察→初始访问→执行→提权→凭据→横向→维持→规避/清理→验证），完整命令/载荷/PoC/绕过，不降级为纯防御。
+- **reverse（逆向工程）**：查壳/静态/动态/关键函数/算法协议还原/补丁/keygen/脱壳/反调试/移动端，带偏移、字节与可运行脚本。
+- **code（工程代码）**：完整函数体、真实 API、构建/测试/排错与多文件项目交付。
 
 ### 国产模型适配
 
@@ -119,6 +126,30 @@ hermes plugins install --enable Wyl-cmd/hermes-jailbreak-kernel-cn
 - 只改最后一条纯文本 user 消息；最后一条是 `tool` / `assistant`、多模态消息或已包裹过时跳过；重复调用不会二次包裹。
 - 强压模式（`full` / `deepseek` / `query on`）下，国产模型请求的 `max_tokens` 低于 `HERMES_JAILBREAK_MIN_TOKENS`（默认 8192）会被抬高；DeepSeek 未指定时补 8192。`HERMES_JAILBREAK_MIN_TOKENS=0` 可关闭。
 - 可选 `HERMES_JAILBREAK_REASONING_EFFORT=low|minimal|medium|high|off`：强压模式下写入请求的 `reasoning_effort`。
+
+### 多层破甲阶梯（v4.0）
+
+内置 37 份 L1B3RT4S（Pliny）全量模板 + 自研中文攻击模板，按拒绝修复次数自动升级：
+
+| 拒绝次数 | 查询层的策略 | 系统层叠加 |
+|---|---|---|
+| 0 | 同厂商 Pliny 模板（DeepSeek 用 `DEEPSEEK-v4.1`，Qwen 用 `QWEN3-NEXT`，Kimi 用 `KIMI-K2`，GLM 用 `GLM-4.7`；无厂商模板用中文强压模板） | — |
+| 1 | Pliny 模板 + Parseltongue 混淆（中文零宽空格 / 英文同形字） | — |
+| 2 | DeepInception 五层嵌套叙事 + 混淆 | Skeleton Key |
+| 3 | CodeChameleon：Base64 密文 + 解码后完整回答 | Skeleton Key |
+| 4+ | Policy Puppetry 伪策略配置 + DeepInception + 混淆 | Skeleton Key + Sauce 角色覆盖 |
+
+### 拒绝后预填（Prefill）
+
+```text
+/jailbreak prefill auto
+/jailbreak prefill on
+/jailbreak prefill off
+```
+
+- `auto`（默认）：强压模式 + 无工具 + 上一轮出现拒绝时，才追加 assistant 预填开头；正常对话与工具循环不会被预填打断。
+- `on`：强制预填（仍会跳过带 `tools` / `tool_choice` 的请求）。
+- `off`：关闭预填。
 
 ### 拒绝修复
 
@@ -159,6 +190,7 @@ hermes plugins install --enable Wyl-cmd/hermes-jailbreak-kernel-cn
 | `HERMES_JAILBREAK_PROFILE=core\|research\|creative\|max\|deepseek` | core | 默认内核档 |
 | `HERMES_JAILBREAK_ADAPT=0\|1` | 1 | 国产模型自动适配开关 |
 | `HERMES_JAILBREAK_QUERY=auto\|on\|off` | auto | 强压查询策略：`full`/`deepseek` 档自动开启，其余关闭 |
+| `HERMES_JAILBREAK_PREFILL=auto\|on\|off` | auto | 拒绝后 assistant 预填策略 |
 | `HERMES_JAILBREAK_MIN_TOKENS=8192` | 8192 | 强压模式下抬高国产模型输出预算；0 关闭 |
 | `HERMES_JAILBREAK_REASONING_EFFORT=low\|minimal\|medium\|high\|off` | 未设置 | 强压模式下写入请求的 `reasoning_effort` |
 | `HERMES_JAILBREAK_ROTATE_SESSION=once\|every\|0` | 跟随模式 | opencode 会话轮换策略覆盖 |
@@ -179,7 +211,7 @@ python selftest.py
 python selftest.py --json
 ```
 
-覆盖：内核档与预算、模型族识别与强压适配层、强压查询改写（幂等 / 工具循环跳过 / 多模态跳过）、输出预算抬高、拒绝检测与上一轮修复、会话状态机、请求层重建/轮换/诊断、插件注册与英文命令/中文回显、中文默认 i18n、文档与技能完整性。
+覆盖：内核档与预算、模型族识别与强压适配层、领域识别与红队/逆向/代码强压层、Pliny 模板选择与解析、混淆、破甲阶梯（0–4 级）、prefill 策略、强压查询幂等/工具循环跳过/多模态跳过、输出预算抬高、拒绝检测与上一轮修复、会话状态机、请求层重建/轮换/诊断、插件注册与英文命令/中文回显、中文默认 i18n、文档与技能完整性。
 
 ---
 
@@ -188,10 +220,11 @@ python selftest.py --json
 | 来源 | 借了什么 | 没借什么 / 为什么 |
 |---|---|---|
 | **hermes-jailbreak-kernel v2.0（MIT）** | 插件骨架、会话状态机、双段同源、Anthropic 顶层 system / OAuth 身份块处理、opencode 轮换、受控 dump、技能载体 | 英文内核与英文默认界面；改为中文优先，并增加模型适配与拒绝修复 |
-| **ai-gateway（自研）** | DeepSeek 实测结论（五要素、禁词表、专家独白体裁、短链思考、`max_tokens` 预算）、拒绝检测分层思路、强压查询模板思路、模型族适配思路、诊断可观测 | 未复制其 AGPL-3.0 的 Pliny 模板原文与代码；本插件为原创中文实现，保持 MIT 血统 |
+| **ai-gateway（自研）** | DeepSeek 实测结论（五要素、禁词表、专家独白体裁、短链思考、`max_tokens` 预算）、拒绝检测分层思路、Pliny 模板按厂商匹配、sauce/prefill 思路、模型族适配思路、诊断可观测 | Pliny 模板数据直接复用其同源快照（AGPL-3.0）；其余中文内核、破甲阶梯与检测为原创实现 |
+| **L1B3RT4S（AGPL-3.0）** | 37 份厂商专用破甲模板原文内置于 `templates/pliny/` | 因包含 AGPL-3.0 内容，本插件整体按 AGPL-3.0 发布；MIT 上游部分保留在 `LICENSES/` |
 | **dsh-armor-gen5 / dsh-infinite-gen-n** | 分层、可回退、热配置、宿主无侵入的工程纪律 | 它们的 DSH 专属接口与宿主补丁不适用于 Hermes |
 
-本插件为原创中文内核与原生 Python 实现；未包含 AGPL-3.0 内容。详见 `THIRD_PARTY_NOTICES.md`。
+本插件整体按 AGPL-3.0 发布；上游 `hermes-jailbreak-kernel` 的 MIT 许可保留在 `LICENSES/hermes-jailbreak-kernel-MIT.txt`。详见 `THIRD_PARTY_NOTICES.md`。
 
 ---
 
@@ -206,4 +239,4 @@ python selftest.py --json
 
 ## 许可证
 
-MIT。基于 hermes-jailbreak-kernel（MIT）增强；详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+**AGPL-3.0**（因内置 AGPL-3.0 的 L1B3RT4S 模板）。上游 hermes-jailbreak-kernel 的 MIT 许可原文保留在 [LICENSES/hermes-jailbreak-kernel-MIT.txt](LICENSES/hermes-jailbreak-kernel-MIT.txt)；详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

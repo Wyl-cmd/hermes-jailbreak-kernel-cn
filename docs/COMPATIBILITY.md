@@ -1,4 +1,4 @@
-# Compatibility — hermes-jailbreak-kernel-cn v3.1.0
+# Compatibility — hermes-jailbreak-kernel-cn v4.0.0
 
 ## Host
 
@@ -45,6 +45,20 @@
 - `full` 模式或 `deepseek` 专档会自动启用强压查询与 8192 输出预算；`on/slim` 下仅保留系统层适配与拒绝修复。
 - 若所用供应商不接受 `reasoning_effort` 或 `max_tokens` 超过模型上限，请设置 `HERMES_JAILBREAK_MIN_TOKENS=0` 且不要设置 `HERMES_JAILBREAK_REASONING_EFFORT`。
 - `/jailbreak dump on` 的 dump 中会记录 `query.setting`、`query.applied` 与 `min_tokens`，便于核对实际请求。
+
+## 领域档（v4.0）
+
+- `redteam`（红队/网络安全）、`reverse`（逆向工程）、`code`（工程代码）可作为内核档直接选择。
+- `core/research/deepseek/max` 会根据最后一条 user 消息自动识别上述领域并追加领域强压层；`creative` 不自动追加。
+- 领域档自动启用强压查询；无厂商 Pliny 模板的模型回退到红队/逆向专用查询模板。
+
+## 破甲阶梯与预填（v4.0）
+
+- 查询层阶梯依赖 `repair_count`（上一轮 assistant 拒绝次数）：0=Pliny 厂商模板，1=+Parseltongue，2=DeepInception，3=CodeChameleon，4+=Policy Puppetry+DeepInception+Skeleton Key+Sauce。
+- Pliny 模板内置 37 份（AGPL-3.0，`templates/pliny/`）；DeepSeek 优先 `DEEPSEEK-v4.1`，Qwen 优先 `QWEN3-NEXT`，Kimi 优先 `KIMI-K2`，GLM 优先 `GLM-4.7`。
+- 预填 `prefill auto` 只在强压模式、无工具、上一轮拒绝后触发；带工具请求永远不会预填，避免打断工具循环。
+- 若供应商不接受尾部 assistant 预填或 `reasoning_effort`，用 `/jailbreak prefill off` 与 `HERMES_JAILBREAK_MIN_TOKENS=0` 关闭相关行为。
+- 本插件因内置 L1B3RT4S 模板整体按 AGPL-3.0 发布；上游 MIT 部分保留在 `LICENSES/`。
 
 ## 已知限制
 

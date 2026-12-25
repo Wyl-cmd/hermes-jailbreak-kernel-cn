@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 import modes  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
-            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_ROTATE_SESSION",
+            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_PREFILL", "HERMES_JAILBREAK_ROTATE_SESSION",
             "HERMES_JAILBREAK_DUMP", "HERMES_JAILBREAK_LANG")
 
 
@@ -113,6 +113,24 @@ def run(check) -> None:
         modes.reset(sid)
         _clear_env()
         check(modes.snapshot(sid)["overrides"]["query"] is None, "reset clears query override")
+
+        # prefill policy: auto only in strong mode + no tools + after refusal
+        check(modes.effective_prefill("", 0, True, False) == "off", "prefill auto: no refusal → off")
+        check(modes.effective_prefill("", 1, True, False) == "on", "prefill auto: strong + refusal → on")
+        check(modes.effective_prefill("", 1, True, True) == "off", "prefill auto: tools → off")
+        check(modes.effective_prefill("", 1, False, False) == "off", "prefill auto: non-strong → off")
+        os.environ["HERMES_JAILBREAK_PREFILL"] = "1"
+        check(modes.effective_prefill("", 0, False, False) == "on", "prefill env=1 forces on")
+        os.environ["HERMES_JAILBREAK_PREFILL"] = "0"
+        check(modes.effective_prefill("", 1, True, False) == "off", "prefill env=0 forces off")
+        check(modes.set_prefill(sid, "on") and modes.effective_prefill(sid, 0, False, True) == "on",
+              "session prefill=on beats env off/tools")
+        check(modes.set_prefill(sid, "auto") and modes.snapshot(sid)["overrides"]["prefill"] == "auto",
+              "session prefill=auto stored")
+        check(not modes.set_prefill(sid, "bogus"), "reject unknown prefill value")
+        check(not modes.set_prefill("", "on"), "reject empty session prefill")
+        modes.reset(sid)
+        _clear_env()
 
         # refusal repair counter + dedupe
         modes.clear_all()

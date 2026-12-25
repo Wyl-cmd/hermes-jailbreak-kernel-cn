@@ -39,7 +39,7 @@ def run(check) -> None:
                         "## 国产模型适配", "## 拒绝修复与升级阶梯", "## 诊断", "## 边界"):
             check(section in text, f"skill section: {section}")
         for token in ("/jailbreak off", "/jailbreak full", "profile research",
-                      "--help", "query", "HERMES_JAILBREAK_MODE", "dumps/", "max_tokens"):
+                      "--help", "query", "prefill", "HERMES_JAILBREAK_MODE", "dumps/", "max_tokens"):
             check(token in text, f"skill covers: {token}")
 
     # docs
@@ -53,7 +53,8 @@ def run(check) -> None:
     if arch.exists():
         body = arch.read_text(encoding="utf-8")
         for token in ("after_memory", "llm_request", "x-opencode-session", "register_skill",
-                      "模型适配", "拒绝修复", "fail-soft", "deepseek", "强压查询"):
+                      "模型适配", "拒绝修复", "fail-soft", "deepseek", "强压查询",
+                      "Pliny", "DeepInception", "prefill"):
             check(token.lower() in body.lower(), f"architecture covers: {token}")
     compat = ROOT / "docs" / "COMPATIBILITY.md"
     if compat.exists():
@@ -66,8 +67,10 @@ def run(check) -> None:
     if notices.exists():
         body = notices.read_text(encoding="utf-8")
         check("hermes-jailbreak-kernel" in body and "MIT" in body, "notices: MIT lineage stated")
-        check("ai-gateway" in body and "AGPL" in body and "未复制" in body,
-              "notices: ai-gateway AGPL non-copying statement present")
+        check("L1B3RT4S" in body and "AGPL" in body and "templates/pliny" in body,
+              "notices: bundled L1B3RT4S AGPL content stated")
+        check("ai-gateway" in body and "LICENSES/" in body,
+              "notices: ai-gateway source and MIT license file stated")
 
     # manifest
     manifest = ROOT / "plugin.yaml"
@@ -76,7 +79,7 @@ def run(check) -> None:
         body = manifest.read_text(encoding="utf-8")
         check("name: hermes-jailbreak-kernel-cn" in body, "manifest: canonical name")
         check(f'version: "{payload.PLUGIN_VERSION}"' in body, "manifest: version aligned")
-        check("license: MIT" in body, "manifest: MIT license")
+        check("license: AGPL-3.0" in body, "manifest: AGPL-3.0 license")
         check("llm_request" in body, "manifest: middleware declared")
         check(">=0.19" in body, "manifest: requires_hermes declared")
 

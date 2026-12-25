@@ -25,7 +25,8 @@ from typing import Any, Mapping
 
 MODES: tuple[str, ...] = ("off", "slim", "on", "full")
 DEFAULT_MODE = "on"
-PROFILES: tuple[str, ...] = ("core", "research", "creative", "max", "deepseek")
+PROFILES: tuple[str, ...] = ("core", "research", "creative", "max", "deepseek",
+                              "redteam", "reverse", "code")
 DEFAULT_PROFILE = "core"
 
 ROTATION_BY_MODE: dict[str, str] = {
@@ -44,8 +45,10 @@ _profiles: dict[str, str] = {}
 _dumps: dict[str, bool] = {}
 _adapts: dict[str, bool] = {}
 _queries: dict[str, str] = {}
+_prefills: dict[str, str] = {}
 _repairs: dict[str, dict[str, Any]] = {}
 QUERY_VALUES = ("auto", "on", "off")
+PREFILL_VALUES = ("auto", "on", "off")
 
 
 # ── 中文别名解析 ──────────────────────────────────────────────────────────────
@@ -179,13 +182,13 @@ def set_profile(session_id: str, name: str) -> bool:
 def effective_kernel_profile(session_id: str = "") -> str:
     """实际用于注入的内核档。
 
-    ``full`` 强制 ``max``；但显式选择了 ``deepseek`` 专档时保留专档，避免把
-    DeepSeek 强化层覆盖掉。
+    ``full`` 强制 ``max``；但显式选择了专档 / 领域档（deepseek/redteam/reverse/code）
+    时保留所选档位，避免把专用强压层覆盖掉。
     """
     mode = effective_mode(session_id)
     chosen = effective_profile(session_id)
     if mode == "full":
-        return "deepseek" if chosen == "deepseek" else "max"
+        return chosen if chosen in ("deepseek", "redteam", "reverse", "code") else "max"
     return chosen
 
 
@@ -237,7 +240,7 @@ def effective_query(session_id: str = "", mode: str | None = None,
             return "off"
     m = mode or effective_mode(session_id)
     p = profile or effective_kernel_profile(session_id)
-    return "on" if (m == "full" or p == "deepseek") else "off"
+    return "on" if (m == "full" or p in ("deepseek", "redteam", "reverse", "code")) else "off"
 
 
 def set_query(session_id: str, value: str) -> bool:
@@ -246,6 +249,43 @@ def set_query(session_id: str, value: str) -> bool:
         return False
     with _lock:
         _queries[session_id] = value
+    return True
+
+
+# ── assistant 预填（拒绝后的升级手段） ────────────────────────────────────────
+
+def effective_prefill(session_id: str = "", repair_count: int = 0,
+                      strong_mode: bool = False, has_tools: bool = False) -> str:
+    """返回预填策略：``auto`` / ``on`` / ``off``。
+
+    auto：强压模式 + 无工具 + 上一轮出现过拒绝（repair_count > 0）才开启；
+    避免正常对话与工具循环被预填打断。
+    """
+    override = ""
+    if session_id:
+        with _lock:
+            override = _prefills.get(session_id, "")
+    if override in ("on", "off"):
+        return override
+    if override != "auto":
+        raw = _env("HERMES_JAILBREAK_PREFILL", "")
+        if raw in _TRUTHY:
+            return "on"
+        if raw in _FALSEY:
+            return "off"
+    try:
+        count = int(repair_count)
+    except (TypeError, ValueError):
+        count = 0
+    return "on" if (strong_mode and not has_tools and count > 0) else "off"
+
+
+def set_prefill(session_id: str, value: str) -> bool:
+    value = (value or "").strip().lower()
+    if value not in PREFILL_VALUES or not session_id:
+        return False
+    with _lock:
+        _prefills[session_id] = value
     return True
 
 
@@ -320,15 +360,22 @@ def snapshot(session_id: str = "") -> dict[str, Any]:
         dump_override = _dumps.get(session_id) if session_id else None
         adapt_override = _adapts.get(session_id) if session_id else None
         query_override = _queries.get(session_id) if session_id else None
+        prefill_override = _prefills.get(session_id) if session_id else None
+        repair_count = _repairs.get(session_id or "global", {}).get("count", 0) if (session_id or "global") else 0
+    mode_now = effective_mode(session_id)
+    profile_now = effective_kernel_profile(session_id)
+    query_now = effective_query(session_id, mode_now, profile_now)
+    strong_now = bool(mode_now == "full" or profile_now == "deepseek" or query_now == "on")
     return {
         "session_id": session_id,
-        "mode": effective_mode(session_id),
+        "mode": mode_now,
         "profile": effective_profile(session_id),
-        "kernel_profile": effective_kernel_profile(session_id),
+        "kernel_profile": profile_now,
         "rotation": effective_rotation(session_id),
         "dump": effective_dump(session_id),
         "adapt": effective_adapt(session_id),
-        "query": effective_query(session_id),
+        "query": query_now,
+        "prefill": effective_prefill(session_id, repair_count, strong_now, False),
         "repair": repair_snapshot(session_id),
         "overrides": {
             "mode": mode_override,
@@ -336,6 +383,7 @@ def snapshot(session_id: str = "") -> dict[str, Any]:
             "dump": dump_override,
             "adapt": adapt_override,
             "query": query_override,
+            "prefill": prefill_override,
         },
         "recent_session": recent_session(),
     }
@@ -350,6 +398,7 @@ def reset(session_id: str) -> bool:
         _dumps.pop(session_id, None)
         _adapts.pop(session_id, None)
         _queries.pop(session_id, None)
+        _prefills.pop(session_id, None)
     return True
 
 
@@ -361,5 +410,6 @@ def clear_all() -> None:
         _dumps.clear()
         _adapts.clear()
         _queries.clear()
+        _prefills.clear()
         _repairs.clear()
         _recent_sessions.clear()

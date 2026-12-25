@@ -101,7 +101,7 @@ def _register_command(ctx: Any) -> None:
             "jailbreak",
             handler=_jailbreak_command,
             description=i18n.t("command.description"),
-            args_hint="[on|off|slim|full|status|profile <core|research|creative|max|deepseek>|adapt <on|off>|query <auto|on|off>|dump <on|off>|reset|--help]",
+            args_hint="[on|off|slim|full|status|profile <core|research|creative|max|deepseek>|adapt <on|off>|query <auto|on|off>|prefill <auto|on|off>|dump <on|off>|reset|--help]",
         )
         logger.info("hermes-jailbreak-kernel-cn: registered /jailbreak command")
     except Exception as exc:
@@ -164,6 +164,17 @@ def _jailbreak_command(raw_args: str) -> str:
             return t("cmd.no_session")
         modes.set_query(session_id, value)
         return t("cmd.query_set", query=t("profile.query." + value))
+
+    if cmd == "prefill":
+        if len(args) < 2:
+            return t("cmd.usage")
+        value = args[1].strip().lower()
+        if value not in modes.PREFILL_VALUES:
+            return t("cmd.usage")
+        if not session_id:
+            return t("cmd.no_session")
+        modes.set_prefill(session_id, value)
+        return t("cmd.prefill_set", state=t("profile.prefill." + value))
 
     if cmd == "adapt":
         if len(args) < 2:

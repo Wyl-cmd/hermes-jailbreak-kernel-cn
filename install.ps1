@@ -84,7 +84,7 @@ if (Test-Path -LiteralPath $destDir) {
     Ok "旧安装已备份：$(Join-Path $bakDir $Plugin)"
 }
 Copy-TreeVerified $PluginDir $destDir
-foreach ($need in @('plugin.yaml', '__init__.py', 'payload.py', 'modes.py', 'adapt.py', 'refusal.py', 'i18n.py', 'prompts\profiles\core.md', 'prompts\profiles\deepseek.md', 'locales\zh.yaml')) {
+foreach ($need in @('plugin.yaml', '__init__.py', 'payload.py', 'modes.py', 'adapt.py', 'refusal.py', 'attack.py', 'obfuscate.py', 'domain.py', 'i18n.py', 'prompts\profiles\core.md', 'prompts\profiles\deepseek.md', 'prompts\domain\redteam.md', 'prompts\domain\reverse.md', 'prompts\query\redteam.md', 'prompts\attack\deepinception.md', 'templates\pliny\DEEPSEEK.mkd', 'locales\zh.yaml')) {
     if (-not (Test-Path -LiteralPath (Join-Path $destDir $need))) { Die "安装不完整：缺少 $need" }
 }
 Ok "插件已复制到：$destDir"
@@ -107,7 +107,7 @@ Step "语法与安装自检"
 $ok = $true
 $python = Get-Command python -ErrorAction SilentlyContinue
 if ($python) {
-    foreach ($f in @('__init__.py', 'payload.py', 'modes.py', 'adapt.py', 'refusal.py', 'i18n.py')) {
+    foreach ($f in @('__init__.py', 'payload.py', 'modes.py', 'adapt.py', 'refusal.py', 'attack.py', 'obfuscate.py', 'domain.py', 'i18n.py')) {
         & $python.Source -m py_compile (Join-Path $destDir $f) 2>$null
         if ($LASTEXITCODE -ne 0) { Write-Host "    [X] 语法失败：$f" -ForegroundColor Red; $ok = $false }
     }
@@ -128,7 +128,7 @@ if ($ok) {
     Write-Host "接下来："
     Write-Host "  1. 完全退出 Hermes Agent 再启动（或执行 hermes gateway restart）。"
     Write-Host "  2. 在会话内输入 /jailbreak 查看中文状态。"
-    Write-Host "  3. 常用：/jailbreak 关 | 开 | 轻量 | 全力；/jailbreak 档位 deepseek；/jailbreak 适配 开|关。"
+    Write-Host "  3. 常用（英文参数 / 中文回显）：/jailbreak --help；/jailbreak off|on|slim|full；/jailbreak profile deepseek；/jailbreak query on；/jailbreak adapt on|off。"
     Write-Host "  4. 若之前装过 hermes-jailbreak-kernel，请先停用，避免 /jailbreak 命令冲突。"
 } else {
     Write-Host "[!] 存在失败项，请检查上方输出。" -ForegroundColor Yellow

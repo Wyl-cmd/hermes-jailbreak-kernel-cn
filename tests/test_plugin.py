@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 import payload  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
-            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_MIN_TOKENS",
+            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_PREFILL", "HERMES_JAILBREAK_MIN_TOKENS",
             "HERMES_JAILBREAK_REASONING_EFFORT", "HERMES_JAILBREAK_DUMP",
             "HERMES_JAILBREAK_DUMP_DIR", "HERMES_JAILBREAK_DUAL",
             "HERMES_JAILBREAK_DISABLE", "HERMES_LANGUAGE", "HERMES_JAILBREAK_LANG")
@@ -109,8 +109,9 @@ def run(check) -> None:
         status = handler("")
         check(payload.PLUGIN_NAME in status and "模式：" in status and "内核档：" in status,
               "command: no-arg status report in Chinese", status[:120])
-        check("拒绝修复" in status and "模型适配" in status and "强压查询" in status,
-              "command: status shows repair/adapt/query")
+        check("拒绝修复" in status and "模型适配" in status and "强压查询" in status
+              and "拒绝后预填" in status,
+              "command: status shows repair/adapt/query/prefill")
 
         help_out = handler("--help")
         check("用法" in help_out and "profile" in help_out and "query" in help_out,
@@ -162,6 +163,16 @@ def run(check) -> None:
             check(pmodes.snapshot("cmd-session")["overrides"]["query"] == "auto",
                   "command: query auto sets auto")
 
+            handler("prefill on")
+            check(pmodes.effective_prefill("cmd-session", 0, False, True) == "on",
+                  "command: prefill on forces prefill")
+            handler("prefill off")
+            check(pmodes.effective_prefill("cmd-session", 1, True, False) == "off",
+                  "command: prefill off disables prefill")
+            handler("prefill auto")
+            check(pmodes.snapshot("cmd-session")["overrides"]["prefill"] == "auto",
+                  "command: prefill auto sets auto")
+
             handler("dump on")
             check(pmodes.effective_dump("cmd-session") == "on", "command: dump on")
 
@@ -172,6 +183,8 @@ def run(check) -> None:
             check(pmodes.effective_adapt("cmd-session") is True, "command: reset restores adapt")
             check(pmodes.snapshot("cmd-session")["overrides"]["query"] is None,
                   "command: reset clears query override")
+            check(pmodes.snapshot("cmd-session")["overrides"]["prefill"] is None,
+                  "command: reset clears prefill override")
         finally:
             pmodes.resolve_session_id = original_resolver
         pmodes.clear_all()

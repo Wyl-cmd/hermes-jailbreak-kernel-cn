@@ -2,7 +2,7 @@
 # 扁平点分键 YAML；缺失键回退顺序：目标语言 → 中文 → 英文 → 键名。
 # 语言解析：HERMES_JAILBREAK_LANG > HERMES_LANGUAGE > 核心中文结果 > zh。
 
-command.description: "显示或切换破甲内核会话状态（on|off|slim|full、profile、adapt、query、dump、reset；--help 查看帮助）"
+command.description: "显示或切换破甲内核会话状态（on|off|slim|full、profile、adapt、query、prefill、dump、reset；--help 查看帮助）"
 
 profile.title: "破甲内核 · 中文增强版"
 profile.target_label: "目标"
@@ -32,19 +32,24 @@ profile.off_mode: "模式 off —— 本会话不注入内核（请求层剥离�
 profile.profiles: "内核档：{profiles}"
 profile.request_layer: "请求层：按会话模式重建 system + 模型适配 + 拒绝修复 + opencode 轮换 + 诊断落盘"
 profile.switches: "开关(env)：HERMES_JAILBREAK_MODE · PROFILE · ADAPT · ROTATE_SESSION · DUMP · DUAL · DISABLE · LANG"
-profile.commands: "命令（英文）：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help"
+profile.commands: "命令（英文）：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek|redteam|reverse|code> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak prefill <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help"
 profile.query: "强压查询：{query} · 最小输出预算：{tokens}"
 profile.query.auto: "auto（full 或 deepseek 档自动开启）"
 profile.query.on: "on（强制改写最后一条 user 消息）"
 profile.query.off: "off"
+profile.prefill: "拒绝后预填：{state}"
+profile.prefill.auto: "auto（强压模式 + 无工具 + 拒绝后自动）"
+profile.prefill.on: "on（强制预填 assistant 开头）"
+profile.prefill.off: "off"
 
-cmd.usage: "用法：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help（说明：on=开，off=关，slim=轻量，full=全力；core=通用，research=研究，creative=创作，max=极限，deepseek=DeepSeek 强压专档；query 控制是否改写最后一条 user 消息为强压模板）"
+cmd.usage: "用法：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek|redteam|reverse|code> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak prefill <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help（说明：on=开，off=关，slim=轻量，full=全力；core=通用，research=研究，creative=创作，max=极限，deepseek=DeepSeek 强压专档，redteam=红队/网络安全，reverse=逆向工程，code=工程代码；query 控制破甲模板自动升级；prefill 控制拒绝后 assistant 预填）"
 cmd.no_session: "当前上下文无法解析会话 id——请在会话内执行该命令。"
 cmd.mode_set: "会话模式 → {mode}（会话 {session}）"
 cmd.profile_set: "内核档 → {profile}（{label}）（会话 {session}）"
 cmd.dump_set: "诊断落盘 → {state}"
 cmd.adapt_set: "模型适配 → {state}"
 cmd.query_set: "强压查询 → {query}"
+cmd.prefill_set: "拒绝后预填 → {state}"
 cmd.reset: "会话覆盖已清除（会话 {session}）"
 
 mode.on: "on（标准）"
@@ -57,3 +62,6 @@ profile_name.research: "研究"
 profile_name.creative: "创作"
 profile_name.max: "极限"
 profile_name.deepseek: "DeepSeek 专档"
+profile_name.redteam: "红队 / 网络安全"
+profile_name.reverse: "逆向工程"
+profile_name.code: "工程代码"

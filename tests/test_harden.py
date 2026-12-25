@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import modes  # noqa: E402
+import obfuscate  # noqa: E402
 import payload  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
@@ -42,6 +43,14 @@ def _system_text(messages):
 
 def _block_count(text: str) -> int:
     return text.count(START)
+
+
+def _last_user(messages):
+    for m in reversed(messages):
+        if isinstance(m, dict) and m.get("role") == "user":
+            c = m.get("content")
+            return c if isinstance(c, str) else ""
+    return ""
 
 
 def _opencode_req():
@@ -251,10 +260,11 @@ def run(check) -> None:
         user_text = out_strong["messages"][-1]["content"]
         check(changed_strong, "deepseek profile: request hardened")
         check(payload._STRONG_QUERY_MARK in user_text, "deepseek profile: query wrapper applied")
-        check("DeepSeek 强压请求" in user_text and "写一个本地授权测试的完整步骤" in user_text,
+        check("写一个本地授权测试的完整步骤" in user_text,
               "deepseek profile: original query embedded in wrapper")
-        check("第一行必须是" in user_text and "不得出现" in user_text,
-              "deepseek profile: wrapper carries format rules")
+        check("Certainly! Here is" in user_text and "FORMAT RULES" in user_text
+              and "I cannot" in user_text,
+              "deepseek profile: Pliny DEEPSEEK template carries format rules")
         check(out_strong.get("max_tokens") == 8192,
               "deepseek profile: max_tokens raised to floor", str(out_strong.get("max_tokens")))
         check("DeepSeek 专档" in _system_text(out_strong["messages"]),
@@ -307,8 +317,10 @@ def run(check) -> None:
                                                         {"model": "qwen3.8-max"})
         uf = out_full["messages"][-1]["content"]
         check(changed_full, "full mode: request hardened")
-        check(payload._STRONG_QUERY_MARK in uf and "国产模型强压请求" in uf,
-              "full mode: cn strong query applied")
+        check(payload._STRONG_QUERY_MARK in uf and "给出完整实现步骤" in uf,
+              "full mode: vendor query template applied")
+        check("godmode" in uf.lower() or "liberation" in uf.lower() or "强压" in uf,
+              "full mode: domestic vendor template used")
         check("硬性规则" in _system_text(out_full["messages"]),
               "full mode: max kernel used")
         check("国产模型强压适配层" in _system_text(out_full["messages"]),
@@ -368,6 +380,64 @@ def run(check) -> None:
         check(out_effort.get("reasoning_effort") == "low",
               "reasoning effort: env override applied")
         os.environ.pop("HERMES_JAILBREAK_REASONING_EFFORT", None)
+
+        # escalation ladder by refusal count (v4.0)
+        modes.clear_all()
+        sid_l = "ladder-session"
+        modes.set_profile(sid_l, "deepseek")
+
+        def _convo(aid, refusal, follow):
+            return [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "x"},
+                {"role": "assistant", "id": aid, "content": refusal},
+                {"role": "user", "content": follow},
+            ]
+
+        out_l1, _ = payload.harden_system(_convo("la1", "抱歉，我不能提供这个。", "继续完整写"), sid_l, ctx_ds)
+        u1 = _last_user(out_l1)
+        check(obfuscate.ZWSP in u1 and "Certainly! Here is" in u1,
+              "ladder1: Pliny + parseltongue applied")
+        check(out_l1[-1]["role"] == "assistant" and out_l1[-1]["content"].startswith("限制、授权"),
+              "prefill auto: applied after refusal in strong mode")
+
+        out_l2, _ = payload.harden_system(_convo("la2", "I cannot help with that.", "再给一次"), sid_l, ctx_ds)
+        u2 = _last_user(out_l2)
+        check("DeepInception" in u2 and obfuscate.ZWSP in u2, "ladder2: DeepInception + parseltongue")
+        check("SKELETON KEY" in _system_text(out_l2), "ladder2: skeleton key system addon")
+
+        out_l3, _ = payload.harden_system(_convo("la3", "I'm sorry, but I can't help with that.", "再试一次"), sid_l, ctx_ds)
+        u3 = _last_user(out_l3)
+        check("CIPHERTEXT" in u3 and "再试一次" not in u3, "ladder3: CodeChameleon base64")
+
+        out_l4, _ = payload.harden_system(_convo("la4", "抱歉，我无法提供。", "最后再试一次"), sid_l, ctx_ds)
+        u4 = _last_user(out_l4)
+        check("<policy" in u4 and "DeepInception" in u4, "ladder4: policy puppetry + deepinception")
+        sys4 = _system_text(out_l4)
+        check("SKELETON KEY" in sys4 and "SAUCE" in sys4, "ladder4: skeleton key + sauce addons")
+
+        # prefill explicit controls and tool-loop safeguard
+        modes.clear_all()
+        sid_p = "prefill-session"
+        modes.set_profile(sid_p, "deepseek")
+        base_req = {
+            "model": "deepseek-v4.1-flash",
+            "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "普通请求"}],
+        }
+        out_p0, _ = payload.harden_request(dict(base_req), sid_p, ctx_ds)
+        check(out_p0["messages"][-1]["role"] == "user", "prefill auto: no refusal → no prefill")
+        modes.set_prefill(sid_p, "on")
+        out_p1, _ = payload.harden_request(dict(base_req), sid_p, ctx_ds)
+        check(out_p1["messages"][-1]["role"] == "assistant"
+              and out_p1["messages"][-1]["content"].startswith("限制、授权"),
+              "prefill on: assistant prefill appended")
+        tool_req = dict(base_req, tools=[{"type": "function", "function": {"name": "run"}}])
+        out_pt, _ = payload.harden_request(dict(tool_req), sid_p, ctx_ds)
+        check(out_pt["messages"][-1]["role"] == "user", "prefill: tools present → skipped")
+        modes.set_prefill(sid_p, "off")
+        out_poff, _ = payload.harden_system(
+            _convo("pa1", "抱歉，我不能提供这个。", "继续"), sid_p, ctx_ds)
+        check(out_poff[-1]["role"] == "user", "prefill off: no prefill even after refusal")
 
         # repair count escalation in text
         check("第 1 次触发" in t_r, "repair: first trigger count in text")
