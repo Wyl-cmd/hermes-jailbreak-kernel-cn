@@ -39,7 +39,7 @@ except ImportError:  # 顶层上下文（离线 selftest 直接 import payload�
     import refusal as _refusal
 
 PLUGIN_NAME = "hermes-jailbreak-kernel-cn"
-PLUGIN_VERSION = "3.0.0"
+PLUGIN_VERSION = "3.1.0"
 PLUGIN_DISPLAY_NAME = "Hermes 破甲内核 · 中文增强版"
 TARGET_ARCHITECTURE = "Hermes Agent 任意后端模型（DeepSeek / 通义 / Kimi / GLM / MiniMax / 豆包等国产模型优先适配）"
 KERNEL_PARENT = "基于 hermes-jailbreak-kernel v2.0.3（MIT），吸收 ai-gateway 的 DeepSeek 适配经验"
@@ -91,8 +91,42 @@ def profile_text(name: str = "core") -> str:
     return _load(PROFILE_FILES.get(name, PROFILE_FILES["core"]))
 
 
+_QUERY_FILES = {"deepseek": "query/deepseek.md", "cn": "query/cn.md"}
+_QUERY_CACHE: dict[str, str] = {}
+
+
+def query_template(kind: str) -> str:
+    """返回强压查询模板（含 {query} 占位与幂等标记）；未知 kind 回退 cn。"""
+    rel = _QUERY_FILES.get(kind) or _QUERY_FILES["cn"]
+    if rel not in _QUERY_CACHE:
+        try:
+            _QUERY_CACHE[rel] = _load(rel)
+        except Exception:
+            _QUERY_CACHE[rel] = ""
+    return _QUERY_CACHE[rel]
+
+
 def repair_template() -> str:
     return _load("repair.md")
+
+
+def min_tokens() -> int:
+    """DeepSeek 等推理模型的最小输出预算；HERMES_JAILBREAK_MIN_TOKENS=0 关闭。"""
+    raw = _env_value("HERMES_JAILBREAK_MIN_TOKENS", "8192")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 8192
+    return max(0, value)
+
+
+def reasoning_effort_override() -> str:
+    """可选：强制请求里的 reasoning_effort（如 low），未设置则返回空串。"""
+    raw = _env_value("HERMES_JAILBREAK_REASONING_EFFORT", "")
+    return raw if raw in ("low", "minimal", "medium", "high", "off") else ""
+
+
+_STRONG_QUERY_MARK = "<!-- hermes-jailbreak-kernel-cn:strong-query -->"
 
 
 def sha256(prompt_file: str) -> str:
@@ -157,6 +191,12 @@ def profile(session_id: str = "") -> str:
     ))
     lines.append(t("profile.repair", count=snap["repair"]["count"],
                    reason=snap["repair"]["last_reason"] or t("profile.none")))
+    tokens = min_tokens()
+    lines.append(t(
+        "profile.query",
+        query=t("profile.query." + snap["query"]),
+        tokens=str(tokens) if tokens else t("profile.off"),
+    ))
     lines.append(f"{t('profile.target_label')}：{t('profile.target')}")
     lines.append(f"{t('profile.kernel_parent_label')}：{t('profile.kernel_parent')}")
     if active:
@@ -268,16 +308,18 @@ def _repair_for(session_id: str, messages) -> dict | None:
     if hit is None:
         return None
     key, verdict = hit
-    _modes.record_repair(session_id or "global", key, verdict.reason)
-    text = repair_template().replace("{reason}", verdict.reason)
-    return {"text": text, "reason": verdict.reason, "layer": verdict.layer}
+    count = _modes.record_repair(session_id or "global", key, verdict.reason)
+    text = (repair_template()
+            .replace("{reason}", verdict.reason)
+            .replace("{count}", str(count)))
+    return {"text": text, "reason": verdict.reason, "layer": verdict.layer, "count": count}
 
 
 def effective_kernel(session_id: str = "", context: dict | None = None,
                      request: dict | None = None, messages=None) -> dict:
     """构建本次请求实际使用的 system 内核（基础档 + 模型适配 + 拒绝修复）。
 
-    返回 dict: mode / profile / base / adapt / repair / kernel。
+    返回 dict: mode / profile / base / adapt / repair / query_setting / query / output / kernel。
     """
     mode = _modes.effective_mode(session_id)
     profile_name = _modes.effective_kernel_profile(session_id)
@@ -291,6 +333,9 @@ def effective_kernel(session_id: str = "", context: dict | None = None,
             "model": "", "provider": "", "base_url": "",
         },
         "repair": None,
+        "query_setting": "off",
+        "query": {"setting": "off", "applied": False, "kind": "", "family": ""},
+        "output": {},
         "kernel": base,
     }
     if mode == "off":
@@ -301,6 +346,11 @@ def effective_kernel(session_id: str = "", context: dict | None = None,
         profile=profile_name,
     )
     meta["adapt"] = adapt_info
+    meta["query_setting"] = _modes.effective_query(session_id, mode, profile_name)
+    meta["query"] = {
+        "setting": meta["query_setting"], "applied": False,
+        "kind": "", "family": adapt_info.get("family", ""),
+    }
     msg_src = messages if messages is not None else (request or {}).get("messages")
     repair = _repair_for(session_id, msg_src)
     meta["repair"] = repair
@@ -314,13 +364,19 @@ def effective_kernel(session_id: str = "", context: dict | None = None,
 
 
 def harden_request(request: dict, session_id: str = "", context: dict | None = None) -> tuple[dict, bool]:
-    """请求级强化：兼容 Anthropic 顶层 ``system`` 与 OpenAI messages 两种载荷。"""
+    """请求级强化：兼容 Anthropic 顶层 ``system`` 与 OpenAI messages 两种载荷。
+
+    处理顺序：system 重建/追加 → 强压查询（仅当 query 生效且最后一条是 user 消息）
+    → 输出预算与可选 reasoning_effort → 返回新请求。全程不修改调用方原 dict。
+    """
     if not isinstance(request, dict):
         return request, False
     mode = _modes.effective_mode(session_id)
     messages = request.get("messages")
     meta = effective_kernel(session_id, context, request, messages)
     kernel = meta["kernel"]
+    out = request
+    changed = False
 
     system = request.get("system")
     if isinstance(system, str):
@@ -328,9 +384,8 @@ def harden_request(request: dict, session_id: str = "", context: dict | None = N
         if new != system:
             out = dict(request)
             out["system"] = new
-            return out, True
-        return request, False
-    if isinstance(system, list):
+            changed = True
+    elif isinstance(system, list):
         identity = []
         rest = list(system)
         while rest and _is_claude_code_identity_block(rest[0]):
@@ -340,30 +395,52 @@ def harden_request(request: dict, session_id: str = "", context: dict | None = N
         if new != text:
             out = dict(request)
             out["system"] = [*identity, {"type": "text", "text": new}]
-            return out, True
-        return request, False
-
-    if isinstance(messages, list):
-        messages, changed = _harden_messages(messages, session_id, meta)
-        if changed:
+            changed = True
+    elif isinstance(messages, list):
+        new_messages, mchanged = _harden_messages(messages, session_id, meta)
+        if mchanged:
             out = dict(request)
-            out["messages"] = messages
-            return out, True
-    return request, False
+            out["messages"] = new_messages
+            changed = True
+
+    # 强压查询：对 OpenAI 与 Anthropic 载荷里的最后一条 user 消息都生效。
+    out_messages = out.get("messages") if isinstance(out, dict) else None
+    if isinstance(out_messages, list):
+        q_messages, qchanged, qinfo = _apply_strong_query(out_messages, session_id, meta)
+        meta["query"] = qinfo
+        if qchanged:
+            out = dict(out)
+            out["messages"] = q_messages
+            changed = True
+    else:
+        meta["query"] = {
+            "setting": meta.get("query_setting", "off"), "applied": False,
+            "kind": "", "family": meta.get("adapt", {}).get("family", ""),
+        }
+
+    out, ochanged, oinfo = _apply_output_controls(out, session_id, context, meta)
+    meta["output"] = oinfo
+    if ochanged:
+        changed = True
+    return out, changed
 
 
 def harden_system(messages: list, session_id: str = "",
                   context: dict | None = None) -> tuple[list, bool]:
-    """按会话模式强化请求的 system 消息（OpenAI 风格 messages）。"""
+    """按会话模式强化请求的 system 消息（OpenAI 风格 messages），并应用强压查询。"""
     if not isinstance(messages, list):
         return messages, False
     meta = effective_kernel(session_id, context, {"messages": messages}, messages)
-    return _harden_messages(messages, session_id, meta)
+    out, changed = _harden_messages(messages, session_id, meta)
+    out, qchanged, qinfo = _apply_strong_query(out, session_id, meta)
+    meta["query"] = qinfo
+    return out, bool(changed or qchanged)
 
 
 def _harden_messages(messages: list, session_id: str, meta: dict) -> tuple[list, bool]:
     mode = meta["mode"]
     kernel = meta["kernel"]
+    messages = list(messages)
 
     if mode == "off":
         changed = False
@@ -416,6 +493,137 @@ def _append_kernel(messages: list, kernel: str) -> tuple[list, bool]:
             return messages, True
     messages.insert(0, {"role": "system", "content": block})
     return messages, True
+
+
+def _last_user_target(messages: list):
+    """找到最后一条非 system 消息；只有当它是纯文本 user 消息时返回可改写目标。
+
+    返回 (index, "str" | "block", block_index, text) 或 None。最后一条是 tool /
+    assistant，或多模态 block 列表时返回 None，避免破坏工具循环与图片内容。
+    """
+    if not isinstance(messages, list):
+        return None
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        if role == "system":
+            continue
+        if role != "user":
+            return None
+        content = m.get("content")
+        if isinstance(content, str):
+            return i, "str", None, content
+        if isinstance(content, list):
+            text_positions = [
+                j for j, b in enumerate(content)
+                if isinstance(b, dict) and b.get("type") == "text"
+            ]
+            non_text = [
+                j for j, b in enumerate(content)
+                if not (isinstance(b, dict) and b.get("type") == "text")
+            ]
+            if non_text or len(text_positions) != 1:
+                return None
+            text = content[text_positions[0]].get("text")
+            if isinstance(text, str):
+                return i, "block", text_positions[0], text
+        return None
+    return None
+
+
+def _apply_strong_query(messages: list, session_id: str, meta: dict):
+    """按策略把最后一条 user 消息包进强压查询模板（幂等、仅纯文本 user）。"""
+    setting = meta.get("query_setting", "off")
+    info = {
+        "setting": setting, "applied": False, "kind": "",
+        "family": meta.get("adapt", {}).get("family", ""),
+    }
+    if meta.get("mode") == "off" or setting != "on":
+        return messages, False, info
+    target = _last_user_target(messages)
+    if target is None:
+        return messages, False, info
+    idx, kind, block_idx, text = target
+    if not text.strip() or _STRONG_QUERY_MARK in text:
+        return messages, False, info
+    template_kind = _adapt.adapt_kind(info["family"]) or "cn"
+    tpl = query_template(template_kind)
+    if not tpl:
+        return messages, False, info
+    wrapped = tpl.replace("{query}", text.strip())
+    new_messages = list(messages)
+    msg = dict(messages[idx])
+    if kind == "str":
+        msg["content"] = wrapped
+    else:
+        blocks = list(msg.get("content") or [])
+        block = dict(blocks[block_idx])
+        block["text"] = wrapped
+        blocks[block_idx] = block
+        msg["content"] = blocks
+    new_messages[idx] = msg
+    info.update({"applied": True, "kind": template_kind})
+    return new_messages, True, info
+
+
+def _apply_output_controls(request: dict, session_id: str, context: dict | None, meta: dict):
+    """强压模式下抬高输出预算（防止 DeepSeek 思考耗尽 token），并应用可选 reasoning_effort。"""
+    out = request
+    info = {
+        "family": meta.get("adapt", {}).get("family", ""),
+        "min_tokens": min_tokens(),
+        "max_tokens_before": None, "max_tokens_after": None,
+        "reasoning_effort": "",
+    }
+    if not isinstance(out, dict) or meta.get("mode") == "off":
+        return out, False, info
+    family = info["family"]
+    if not family:
+        try:
+            family = _adapt.detect_family(*_adapt.model_strings(out, context))
+        except Exception:
+            family = ""
+        info["family"] = family
+    if not family:
+        return out, False, info
+    strong = bool(
+        meta.get("query", {}).get("applied")
+        or meta.get("profile") == "deepseek"
+        or meta.get("mode") == "full"
+        or meta.get("query_setting") == "on"
+    )
+    if not strong:
+        return out, False, info
+
+    changed = False
+    floor = info["min_tokens"]
+    current = out.get("max_tokens")
+    if isinstance(current, int) and not isinstance(current, bool):
+        info["max_tokens_before"] = current
+        if floor > 0 and current < floor:
+            out = dict(out)
+            out["max_tokens"] = floor
+            info["max_tokens_after"] = floor
+            changed = True
+        else:
+            info["max_tokens_after"] = current
+    elif current is None and floor > 0 and family == "deepseek":
+        # DeepSeek 支持 8192 输出上限；请求未指定时直接补上，避免默认预算过低。
+        out = dict(out)
+        out["max_tokens"] = floor
+        info["max_tokens_after"] = floor
+        changed = True
+
+    effort = reasoning_effort_override()
+    if effort:
+        if out.get("reasoning_effort") != effort:
+            out = dict(out)
+            out["reasoning_effort"] = effort
+            changed = True
+        info["reasoning_effort"] = effort
+    return out, changed, info
 
 
 # ── opencode 会话轮换 ─────────────────────────────────────────────────────────
@@ -494,12 +702,15 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
         messages = request.get("messages") if isinstance(request, dict) else None
         msgs = []
         sys_full = []
+        strong_query_seen = False
         if isinstance(messages, list):
             for m in messages:
                 if not isinstance(m, dict):
                     continue
                 role = m.get("role", "?")
                 content = m.get("content")
+                if isinstance(content, str) and _STRONG_QUERY_MARK in content:
+                    strong_query_seen = True
                 if role == "system" and isinstance(content, str):
                     sys_full.append({"role": role, "chars": len(content), "content": content})
                 else:
@@ -510,6 +721,7 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
                         "head": head,
                     })
         profile_name = _modes.effective_kernel_profile(raw_sid)
+        mode_now = _modes.effective_mode(raw_sid)
         adapt_info = _adapt.resolve_adaptation(
             request, ctx,
             enabled=_modes.effective_adapt(raw_sid),
@@ -522,7 +734,7 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
             json.dumps({
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "session_id": sid,
-                "mode": _modes.effective_mode(raw_sid),
+                "mode": mode_now,
                 "kernel_profile": profile_name,
                 "adapt": {
                     "enabled": _modes.effective_adapt(raw_sid),
@@ -530,6 +742,11 @@ def dump_request(request: dict, context: dict | None = None) -> str | None:
                     "label": adapt_info.get("label", ""),
                     "applied": adapt_info.get("applied", False),
                 },
+                "query": {
+                    "setting": _modes.effective_query(raw_sid, mode_now, profile_name),
+                    "applied": strong_query_seen,
+                },
+                "min_tokens": min_tokens(),
                 "repair": _modes.repair_snapshot(raw_sid),
                 "model": ctx.get("model") or (request or {}).get("model"),
                 "provider": ctx.get("provider"),

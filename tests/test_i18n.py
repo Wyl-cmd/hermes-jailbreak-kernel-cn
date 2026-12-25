@@ -69,12 +69,15 @@ def run(check) -> None:
         check("注入槽位" in prof_zh and "内核档" in prof_zh and "拒绝修复" in prof_zh,
               "report(zh): localized")
         check("模型适配：开" in prof_zh, "report(zh): adapt shown as on")
+        check("强压查询：" in prof_zh and "最小输出预算：8192" in prof_zh,
+              "report(zh): strong query and token floor shown")
 
         os.environ["HERMES_LANGUAGE"] = "en"
         prof_en = payload.profile("i18n-session")
         check("injection slots" in prof_en and "refusal repair" in prof_en,
               "report(en): localized")
         check("model adapt" in prof_en or "adapt:" in prof_en, "report(en): adapt shown")
+        check("strong query" in prof_en, "report(en): strong query shown")
         os.environ.pop("HERMES_LANGUAGE", None)
 
         # repair counter and off mode reflected
@@ -84,7 +87,7 @@ def run(check) -> None:
               "report(zh): repair count/reason shown")
         modes.set_mode("i18n-session", "off")
         prof_off = payload.profile("i18n-session")
-        check("模式：关" in prof_off and "不注入内核" in prof_off, "report(zh): off mode shown")
+        check("模式：off" in prof_off and "不注入内核" in prof_off, "report(zh): off mode shown")
         modes.reset("i18n-session")
         modes.clear_all()
     finally:

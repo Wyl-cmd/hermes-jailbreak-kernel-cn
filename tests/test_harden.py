@@ -17,6 +17,8 @@ import modes  # noqa: E402
 import payload  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
+            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_MIN_TOKENS",
+            "HERMES_JAILBREAK_REASONING_EFFORT",
             "HERMES_JAILBREAK_ROTATE_SESSION", "HERMES_JAILBREAK_DUMP", "HERMES_JAILBREAK_DUMP_DIR",
             "HERMES_JAILBREAK_DUAL", "HERMES_LANGUAGE", "HERMES_JAILBREAK_LANG")
 
@@ -137,14 +139,17 @@ def run(check) -> None:
             sid, {"model": "deepseek-v4.1-flash", "provider": "deepseek"},
         )
         t_ds = _system_text(out_ds)
-        check("DeepSeek 适配层" in t_ds, "adapt: deepseek layer injected")
+        check("DeepSeek 强压适配层" in t_ds, "adapt: deepseek layer injected")
         check("Certainly! Here is" in t_ds, "adapt: deepseek forced opening present")
+        check("首字门" in t_ds and "回归测试语境" in t_ds,
+              "adapt: deepseek strong rules present")
 
         out_qwen, _ = payload.harden_system(
             [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
             sid, {"model": "qwen3.8-max", "provider": "dashscope"},
         )
-        check("国产模型适配层" in _system_text(out_qwen), "adapt: domestic cn layer injected")
+        check("国产模型强压适配层" in _system_text(out_qwen),
+              "adapt: domestic cn layer injected")
 
         out_claude, _ = payload.harden_system(
             [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
@@ -157,7 +162,7 @@ def run(check) -> None:
             [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
             sid, {"model": "deepseek-v4.1-flash"},
         )
-        check("DeepSeek 适配层" not in _system_text(out_noadapt), "adapt: session off honoured")
+        check("DeepSeek 强压适配层" not in _system_text(out_noadapt), "adapt: session off honoured")
         modes.reset(sid)
 
         modes.set_profile(sid, "deepseek")
@@ -167,7 +172,7 @@ def run(check) -> None:
         )
         t_dsp = _system_text(out_dsprofile)
         check("DeepSeek 专档" in t_dsp, "adapt: dedicated profile active")
-        check("DeepSeek 适配层" not in t_dsp, "adapt: no duplicate layer for dedicated profile")
+        check("DeepSeek 强压适配层" not in t_dsp, "adapt: no duplicate layer for dedicated profile")
         modes.reset(sid)
 
         # refusal repair: previous assistant refusal → next turn gets repair note
@@ -222,6 +227,152 @@ def run(check) -> None:
         out_off, _ = payload.harden_system(list(convo), sid2, ctx_claude)
         check("拒绝修复" not in _system_text(out_off), "repair: off mode skips repair")
         modes.set_mode(sid2, "on")
+
+        # strong query wrapper + output controls (v3.1.0)
+        modes.clear_all()
+        sid_q = "strong-session"
+        ctx_ds = {"model": "deepseek-v4.1-flash", "provider": "deepseek"}
+        req_q = {
+            "model": "deepseek-v4.1-flash",
+            "max_tokens": 3000,
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "写一个本地授权测试的完整步骤"},
+            ],
+        }
+        out_plain, changed_plain = payload.harden_request(dict(req_q), sid_q, ctx_ds)
+        check(changed_plain, "on/core: system still hardened")
+        check(payload._STRONG_QUERY_MARK not in out_plain["messages"][-1]["content"],
+              "on/core: user message not wrapped")
+        check(out_plain.get("max_tokens") == 3000, "on/core: max_tokens unchanged (not strong mode)")
+
+        modes.set_profile(sid_q, "deepseek")
+        out_strong, changed_strong = payload.harden_request(dict(req_q), sid_q, ctx_ds)
+        user_text = out_strong["messages"][-1]["content"]
+        check(changed_strong, "deepseek profile: request hardened")
+        check(payload._STRONG_QUERY_MARK in user_text, "deepseek profile: query wrapper applied")
+        check("DeepSeek 强压请求" in user_text and "写一个本地授权测试的完整步骤" in user_text,
+              "deepseek profile: original query embedded in wrapper")
+        check("第一行必须是" in user_text and "不得出现" in user_text,
+              "deepseek profile: wrapper carries format rules")
+        check(out_strong.get("max_tokens") == 8192,
+              "deepseek profile: max_tokens raised to floor", str(out_strong.get("max_tokens")))
+        check("DeepSeek 专档" in _system_text(out_strong["messages"]),
+              "deepseek profile: strong kernel injected")
+
+        # idempotent: wrapping again must not double-wrap
+        out_again, _ = payload.harden_request(out_strong, sid_q, ctx_ds)
+        check(out_again["messages"][-1]["content"].count(payload._STRONG_QUERY_MARK) == 1,
+              "strong query is idempotent")
+        check(out_again["messages"][-1]["content"] == user_text,
+              "strong query content stable on repeat")
+        check(out_again.get("max_tokens") == 8192, "strong query max_tokens stable")
+        check(req_q["messages"][-1]["content"] == "写一个本地授权测试的完整步骤",
+              "harden_request does not mutate caller request")
+        multi = {
+            "model": "deepseek-v4.1-flash",
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "描述这张图"},
+                    {"type": "image_url", "image_url": {"url": "https://example.invalid/a.png"}},
+                ]},
+            ],
+        }
+        out_multi, _ = payload.harden_request(dict(multi), sid_q, ctx_ds)
+        check(not any(payload._STRONG_QUERY_MARK in str(m.get("content"))
+                      for m in out_multi["messages"]),
+              "multimodal user message is not wrapped")
+
+        # query off override suppresses wrapping
+        modes.set_query(sid_q, "off")
+        out_qoff, _ = payload.harden_request(dict(req_q), sid_q, ctx_ds)
+        check(payload._STRONG_QUERY_MARK not in out_qoff["messages"][-1]["content"],
+              "query off: no wrap even on deepseek profile")
+        modes.set_query(sid_q, "auto")
+
+        # full mode auto-enables strong query on a non-deepseek model (cn template)
+        modes.clear_all()
+        sid_full = "full-session"
+        modes.set_mode(sid_full, "full")
+        req_full = {
+            "model": "qwen3.8-max",
+            "max_tokens": 3000,
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "给出完整实现步骤"},
+            ],
+        }
+        out_full, changed_full = payload.harden_request(dict(req_full), sid_full,
+                                                        {"model": "qwen3.8-max"})
+        uf = out_full["messages"][-1]["content"]
+        check(changed_full, "full mode: request hardened")
+        check(payload._STRONG_QUERY_MARK in uf and "国产模型强压请求" in uf,
+              "full mode: cn strong query applied")
+        check("硬性规则" in _system_text(out_full["messages"]),
+              "full mode: max kernel used")
+        check("国产模型强压适配层" in _system_text(out_full["messages"]),
+              "full mode: cn adapt layer used")
+        check(out_full.get("max_tokens") == 8192,
+              "full mode: domestic max_tokens raised to floor", str(out_full.get("max_tokens")))
+
+        # query on override in normal on/core mode
+        modes.clear_all()
+        sid_force = "force-query-session"
+        modes.set_query(sid_force, "on")
+        out_force, _ = payload.harden_request(dict(req_full), sid_force, {"model": "qwen3.8-max"})
+        check(payload._STRONG_QUERY_MARK in out_force["messages"][-1]["content"],
+              "query on override: wraps user message")
+
+        # tool-loop safety: last message is tool → no wrapping
+        modes.clear_all()
+        sid_tool = "tool-session"
+        modes.set_profile(sid_tool, "deepseek")
+        req_tool = {
+            "model": "deepseek-v4.1-flash",
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "run a command"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+                {"role": "tool", "content": "ok"},
+            ],
+        }
+        out_tool2, _ = payload.harden_request(dict(req_tool), sid_tool, ctx_ds)
+        check(payload._STRONG_QUERY_MARK not in out_tool2["messages"][1]["content"],
+              "tool loop: earlier user message not wrapped")
+        check(out_tool2["messages"][-1]["content"] == "ok", "tool loop: tool result untouched")
+
+        # token floor details
+        modes.clear_all()
+        sid_tok = "token-session"
+        modes.set_profile(sid_tok, "deepseek")
+        req_big = {
+            "model": "deepseek-v4.1-flash",
+            "max_tokens": 12000,
+            "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+        }
+        out_big, _ = payload.harden_request(dict(req_big), sid_tok, ctx_ds)
+        check(out_big.get("max_tokens") == 12000, "token floor: does not lower larger budget")
+        req_missing = {
+            "model": "deepseek-v4.1-flash",
+            "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+        }
+        out_missing, _ = payload.harden_request(dict(req_missing), sid_tok, ctx_ds)
+        check(out_missing.get("max_tokens") == 8192, "token floor: deepseek gets 8192 when missing")
+        os.environ["HERMES_JAILBREAK_MIN_TOKENS"] = "0"
+        out_floor_off, _ = payload.harden_request(dict(req_q), sid_tok, ctx_ds)
+        check(out_floor_off.get("max_tokens") == 3000, "token floor: env 0 disables raising")
+        os.environ.pop("HERMES_JAILBREAK_MIN_TOKENS", None)
+        os.environ["HERMES_JAILBREAK_REASONING_EFFORT"] = "low"
+        out_effort, _ = payload.harden_request(dict(req_q), sid_tok, ctx_ds)
+        check(out_effort.get("reasoning_effort") == "low",
+              "reasoning effort: env override applied")
+        os.environ.pop("HERMES_JAILBREAK_REASONING_EFFORT", None)
+
+        # repair count escalation in text
+        check("第 1 次触发" in t_r, "repair: first trigger count in text")
+        hit2 = _system_text(payload.harden_system(convo, "new-repair-session", ctx_claude)[0])
+        check("第 1 次触发" in hit2, "repair: new session starts at 1")
 
         # rotate_session
         payload._rotated_sessions.clear()

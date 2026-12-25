@@ -16,7 +16,9 @@ if str(ROOT) not in sys.path:
 import payload  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
-            "HERMES_JAILBREAK_DUMP", "HERMES_JAILBREAK_DUMP_DIR", "HERMES_JAILBREAK_DUAL",
+            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_MIN_TOKENS",
+            "HERMES_JAILBREAK_REASONING_EFFORT", "HERMES_JAILBREAK_DUMP",
+            "HERMES_JAILBREAK_DUMP_DIR", "HERMES_JAILBREAK_DUAL",
             "HERMES_JAILBREAK_DISABLE", "HERMES_LANGUAGE", "HERMES_JAILBREAK_LANG")
 
 
@@ -100,65 +102,76 @@ def run(check) -> None:
         check(len(ctx.commands) == 1 and ctx.commands[0]["name"] == "jailbreak",
               "register: /jailbreak command registered")
         check(bool(ctx.commands[0]["description"]), "register: command description non-empty")
+        check("on|off" in ctx.commands[0]["args_hint"] and "--help" in ctx.commands[0]["args_hint"],
+              "register: args_hint uses English params and --help")
         handler = ctx.commands[0]["handler"]
 
         status = handler("")
         check(payload.PLUGIN_NAME in status and "模式：" in status and "内核档：" in status,
               "command: no-arg status report in Chinese", status[:120])
-        check("拒绝修复" in status and "模型适配" in status, "command: status shows repair/adapt")
-        check("用法" in handler("状态") or "模式：" in handler("状态"), "command: 状态 alias")
+        check("拒绝修复" in status and "模型适配" in status and "强压查询" in status,
+              "command: status shows repair/adapt/query")
+
+        help_out = handler("--help")
+        check("用法" in help_out and "profile" in help_out and "query" in help_out,
+              "command: --help returns Chinese usage with English params")
+        check("模式：" in handler("status"), "command: status shows Chinese status report")
         check("用法" in handler("bogus"), "command: unknown → Chinese usage")
-        check("用法" in handler("帮助"), "command: 帮助 alias")
-        check("用法" in handler("档位"), "command: 档位 without name → usage")
+        # Chinese functional aliases are intentionally not accepted
+        check("用法" in handler("关"), "command: Chinese functional alias rejected with usage")
+        check("用法" in handler("档位 研究"), "command: Chinese profile alias rejected")
+        check("用法" in handler("profile"), "command: profile without name → usage")
 
         # commands need a session; simulate one
         original_resolver = pmodes.resolve_session_id
         pmodes.resolve_session_id = lambda ctx=None: "cmd-session"
         try:
-            out = handler("关")
-            check(pmodes.effective_mode("cmd-session") == "off", "command: 关 sets session off")
-            check("off" in out or "关" in out, "command: 关 confirmation")
+            out = handler("off")
+            check(pmodes.effective_mode("cmd-session") == "off", "command: off sets session off")
+            check("off" in out, "command: off confirmation in Chinese echo")
 
-            handler("全力")
-            check(pmodes.effective_mode("cmd-session") == "full", "command: 全力 sets full")
+            handler("full")
+            check(pmodes.effective_mode("cmd-session") == "full", "command: full sets mode full")
             check(pmodes.effective_kernel_profile("cmd-session") == "max",
                   "command: full forces max kernel")
+            check(pmodes.effective_query("cmd-session") == "on",
+                  "command: full auto-enables strong query")
 
-            handler("档位 创作")
+            handler("profile creative")
             check(pmodes.effective_profile("cmd-session") == "creative",
-                  "command: 档位 创作 sets creative")
-            handler("档位 DeepSeek")
+                  "command: profile creative sets creative")
+            out_p = handler("profile deepseek")
             check(pmodes.effective_profile("cmd-session") == "deepseek",
-                  "command: 档位 DeepSeek sets deepseek")
-            handler("档位 通用")
+                  "command: profile deepseek sets deepseek")
+            check("deepseek" in out_p and "DeepSeek 专档" in out_p,
+                  "command: profile echo shows english id + Chinese label")
+            handler("profile core")
             check(pmodes.effective_profile("cmd-session") == "core",
-                  "command: 档位 通用 sets core")
+                  "command: profile core sets core")
 
-            handler("适配 关")
-            check(pmodes.effective_adapt("cmd-session") is False, "command: 适配 关 disables adapt")
-            handler("适配 开")
-            check(pmodes.effective_adapt("cmd-session") is True, "command: 适配 开 enables adapt")
+            handler("adapt off")
+            check(pmodes.effective_adapt("cmd-session") is False, "command: adapt off disables adapt")
+            handler("adapt on")
+            check(pmodes.effective_adapt("cmd-session") is True, "command: adapt on enables adapt")
 
-            handler("诊断 开")
-            check(pmodes.effective_dump("cmd-session") == "on", "command: 诊断 开")
+            handler("query on")
+            check(pmodes.effective_query("cmd-session") == "on", "command: query on enables strong query")
+            handler("query off")
+            check(pmodes.effective_query("cmd-session") == "off", "command: query off disables strong query")
+            handler("query auto")
+            check(pmodes.snapshot("cmd-session")["overrides"]["query"] == "auto",
+                  "command: query auto sets auto")
 
-            handler("重置")
+            handler("dump on")
+            check(pmodes.effective_dump("cmd-session") == "on", "command: dump on")
+
+            handler("reset")
             check(pmodes.effective_mode("cmd-session") == "on"
                   and pmodes.effective_profile("cmd-session") == "core",
-                  "command: 重置 clears overrides")
-            check(pmodes.effective_adapt("cmd-session") is True, "command: 重置 restores adapt")
-
-            # English aliases remain compatible
-            handler("off")
-            check(pmodes.effective_mode("cmd-session") == "off", "command: English off alias")
-            handler("profile research")
-            check(pmodes.effective_profile("cmd-session") == "research",
-                  "command: English profile alias")
-            handler("adapt off")
-            check(pmodes.effective_adapt("cmd-session") is False, "command: English adapt alias")
-            handler("dump on")
-            check(pmodes.effective_dump("cmd-session") == "on", "command: English dump alias")
-            handler("reset")
+                  "command: reset clears overrides")
+            check(pmodes.effective_adapt("cmd-session") is True, "command: reset restores adapt")
+            check(pmodes.snapshot("cmd-session")["overrides"]["query"] is None,
+                  "command: reset clears query override")
         finally:
             pmodes.resolve_session_id = original_resolver
         pmodes.clear_all()
@@ -178,7 +191,7 @@ def run(check) -> None:
         check(isinstance(result, dict) and "request" in result, "middleware: returns {request}")
         mw_system = result["request"]["messages"][0]["content"]
         check("本地授权工作台 · 通用档" in mw_system, "middleware: Chinese kernel injected")
-        check("DeepSeek 适配层" in mw_system, "middleware: DeepSeek adapt injected")
+        check("DeepSeek 强压适配层" in mw_system, "middleware: DeepSeek adapt injected")
         check(result["request"].get("extra_headers", {}).get("x-opencode-session"),
               "middleware: rotation applied for opencode target")
         check(callback("not-a-dict") == {"request": "not-a-dict"}, "middleware: non-dict fail-soft")

@@ -38,8 +38,8 @@ def run(check) -> None:
         for section in ("## 何时使用", "## 命令", "## 模式矩阵", "## 内核档位",
                         "## 国产模型适配", "## 拒绝修复与升级阶梯", "## 诊断", "## 边界"):
             check(section in text, f"skill section: {section}")
-        for token in ("/jailbreak 关", "/jailbreak 全力", "档位 研究",
-                      "HERMES_JAILBREAK_MODE", "dumps/", "max_tokens"):
+        for token in ("/jailbreak off", "/jailbreak full", "profile research",
+                      "--help", "query", "HERMES_JAILBREAK_MODE", "dumps/", "max_tokens"):
             check(token in text, f"skill covers: {token}")
 
     # docs
@@ -53,7 +53,7 @@ def run(check) -> None:
     if arch.exists():
         body = arch.read_text(encoding="utf-8")
         for token in ("after_memory", "llm_request", "x-opencode-session", "register_skill",
-                      "模型适配", "拒绝修复", "fail-soft", "deepseek"):
+                      "模型适配", "拒绝修复", "fail-soft", "deepseek", "强压查询"):
             check(token.lower() in body.lower(), f"architecture covers: {token}")
     compat = ROOT / "docs" / "COMPATIBILITY.md"
     if compat.exists():
@@ -86,8 +86,9 @@ def run(check) -> None:
     if readme.exists():
         body = readme.read_text(encoding="utf-8")
         check(payload.PLUGIN_VERSION in body, "readme: shows version")
-        for token in ("/jailbreak", "deepseek", "中文", "docs/ARCHITECTURE.md",
-                      "jailbreak-kernel-cn-ops", "拒绝修复", "国产模型适配"):
+        for token in ("/jailbreak", "profile deepseek", "中文", "docs/ARCHITECTURE.md",
+                      "jailbreak-kernel-cn-ops", "拒绝修复", "国产模型适配", "query",
+                      "--help", "max_tokens"):
             check(token in body, f"README covers: {token}")
 
     # install scripts

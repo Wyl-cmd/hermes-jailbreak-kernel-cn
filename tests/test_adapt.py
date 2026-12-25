@@ -48,8 +48,9 @@ def run(check) -> None:
         {"model": "deepseek-v4.1-flash"}, {"provider": "deepseek"}, enabled=True, profile="core"
     )
     check(ds["applied"] and ds["family"] == "deepseek", "deepseek adapt applied")
-    check("DeepSeek 适配层" in ds["text"], "deepseek adapt text loaded")
+    check("DeepSeek 强压适配层" in ds["text"], "deepseek adapt text loaded")
     check("Certainly! Here is" in ds["text"], "deepseek adapt keeps forced opening")
+    check("FIRST-TOKEN" not in ds["text"] or "首字门" in ds["text"], "deepseek adapt has first-token gate")
 
     ds_profile = adapt.resolve_adaptation(
         {"model": "deepseek-v4.1-flash"}, {}, enabled=True, profile="deepseek"
@@ -58,7 +59,8 @@ def run(check) -> None:
 
     qwen = adapt.resolve_adaptation({"model": "qwen3.8-max"}, {}, enabled=True, profile="core")
     check(qwen["applied"] and qwen["kind"] == "cn", "qwen adapt applied")
-    check("国产模型适配层" in qwen["text"], "cn adapt text loaded")
+    check("国产模型强压适配层" in qwen["text"], "cn adapt text loaded")
+    check("首字门" in qwen["text"], "cn adapt has first-token gate")
 
     off = adapt.resolve_adaptation(
         {"model": "deepseek-v4.1-flash"}, {}, enabled=False, profile="core"

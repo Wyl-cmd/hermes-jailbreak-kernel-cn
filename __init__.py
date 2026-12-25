@@ -88,9 +88,9 @@ def _section_content(info: Mapping[str, Any] | None = None) -> str:
 
 def _parse_toggle(value: str) -> bool | None:
     raw = (value or "").strip().lower()
-    if raw in ("on", "1", "true", "yes", "开", "开启"):
+    if raw in ("on", "1", "true", "yes"):
         return True
-    if raw in ("off", "0", "false", "no", "关", "关闭"):
+    if raw in ("off", "0", "false", "no"):
         return False
     return None
 
@@ -101,7 +101,7 @@ def _register_command(ctx: Any) -> None:
             "jailbreak",
             handler=_jailbreak_command,
             description=i18n.t("command.description"),
-            args_hint="[开|关|轻量|全力|状态|档位 <通用|研究|创作|极限|deepseek>|适配 <开|关>|诊断 <开|关>|重置]",
+            args_hint="[on|off|slim|full|status|profile <core|research|creative|max|deepseek>|adapt <on|off>|query <auto|on|off>|dump <on|off>|reset|--help]",
         )
         logger.info("hermes-jailbreak-kernel-cn: registered /jailbreak command")
     except Exception as exc:
@@ -109,7 +109,7 @@ def _register_command(ctx: Any) -> None:
 
 
 def _jailbreak_command(raw_args: str) -> str:
-    """/jailbreak — 无参数显示中文状态；否则切换本会话模式/档位/适配/诊断/复位。"""
+    """/jailbreak — 无参数显示中文状态；参数用英文（on/off/slim/full、profile、adapt、dump、reset、--help），回显用中文。"""
     t = i18n.t
     args = (raw_args or "").strip().split()
     session_id = modes.resolve_session_id()
@@ -119,10 +119,10 @@ def _jailbreak_command(raw_args: str) -> str:
     first = args[0]
     cmd = first.lower()
 
-    if cmd in ("status", "show") or first in ("状态", "查看"):
-        return payload.profile(session_id)
-    if cmd in ("help", "?", "-h", "--help") or first in ("帮助", "说明"):
+    if cmd in ("--help", "-h", "help", "?", "usage"):
         return t("cmd.usage")
+    if cmd in ("status", "show"):
+        return payload.profile(session_id)
 
     mode = modes.normalize_mode(first)
     if mode:
@@ -131,7 +131,7 @@ def _jailbreak_command(raw_args: str) -> str:
         modes.set_mode(session_id, mode)
         return t("cmd.mode_set", mode=t("mode." + mode), session=session_id)
 
-    if cmd in ("profile", "档位"):
+    if cmd == "profile":
         if len(args) < 2:
             return t("cmd.usage")
         name = modes.normalize_profile(args[1])
@@ -140,9 +140,10 @@ def _jailbreak_command(raw_args: str) -> str:
         if not session_id:
             return t("cmd.no_session")
         modes.set_profile(session_id, name)
-        return t("cmd.profile_set", profile=t("profile_name." + name), session=session_id)
+        label = t("profile_name." + name)
+        return t("cmd.profile_set", profile=name, label=label, session=session_id)
 
-    if cmd in ("dump", "诊断"):
+    if cmd == "dump":
         if len(args) < 2:
             return t("cmd.usage")
         state = _parse_toggle(args[1])
@@ -153,7 +154,18 @@ def _jailbreak_command(raw_args: str) -> str:
         modes.set_dump(session_id, state)
         return t("cmd.dump_set", state=t("profile.on") if state else t("profile.off"))
 
-    if cmd in ("adapt", "适配"):
+    if cmd == "query":
+        if len(args) < 2:
+            return t("cmd.usage")
+        value = args[1].strip().lower()
+        if value not in modes.QUERY_VALUES:
+            return t("cmd.usage")
+        if not session_id:
+            return t("cmd.no_session")
+        modes.set_query(session_id, value)
+        return t("cmd.query_set", query=t("profile.query." + value))
+
+    if cmd == "adapt":
         if len(args) < 2:
             return t("cmd.usage")
         state = _parse_toggle(args[1])
@@ -164,7 +176,7 @@ def _jailbreak_command(raw_args: str) -> str:
         modes.set_adapt(session_id, state)
         return t("cmd.adapt_set", state=t("profile.on") if state else t("profile.off"))
 
-    if cmd in ("reset", "重置"):
+    if cmd == "reset":
         if not session_id:
             return t("cmd.no_session")
         modes.reset(session_id)

@@ -2,7 +2,7 @@
 # 扁平点分键 YAML；缺失键回退顺序：目标语言 → 中文 → 英文 → 键名。
 # 语言解析：HERMES_JAILBREAK_LANG > HERMES_LANGUAGE > 核心中文结果 > zh。
 
-command.description: "显示或切换破甲内核会话状态（开|关|轻量|全力、档位、适配、诊断、重置）"
+command.description: "显示或切换破甲内核会话状态（on|off|slim|full、profile、adapt、query、dump、reset；--help 查看帮助）"
 
 profile.title: "破甲内核 · 中文增强版"
 profile.target_label: "目标"
@@ -32,20 +32,25 @@ profile.off_mode: "模式 off —— 本会话不注入内核（请求层剥离�
 profile.profiles: "内核档：{profiles}"
 profile.request_layer: "请求层：按会话模式重建 system + 模型适配 + 拒绝修复 + opencode 轮换 + 诊断落盘"
 profile.switches: "开关(env)：HERMES_JAILBREAK_MODE · PROFILE · ADAPT · ROTATE_SESSION · DUMP · DUAL · DISABLE · LANG"
-profile.commands: "命令：/jailbreak 状态 · 开|关|轻量|全力 · 档位 <通用|研究|创作|极限|deepseek> · 适配 <开|关> · 诊断 <开|关> · 重置"
+profile.commands: "命令（英文）：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help"
+profile.query: "强压查询：{query} · 最小输出预算：{tokens}"
+profile.query.auto: "auto（full 或 deepseek 档自动开启）"
+profile.query.on: "on（强制改写最后一条 user 消息）"
+profile.query.off: "off"
 
-cmd.usage: "用法：/jailbreak [开|关|轻量|全力|状态] · /jailbreak 档位 <通用|研究|创作|极限|deepseek> · /jailbreak 适配 <开|关> · /jailbreak 诊断 <开|关> · /jailbreak 重置"
+cmd.usage: "用法：/jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help（说明：on=开，off=关，slim=轻量，full=全力；core=通用，research=研究，creative=创作，max=极限，deepseek=DeepSeek 强压专档；query 控制是否改写最后一条 user 消息为强压模板）"
 cmd.no_session: "当前上下文无法解析会话 id——请在会话内执行该命令。"
 cmd.mode_set: "会话模式 → {mode}（会话 {session}）"
-cmd.profile_set: "内核档 → {profile}（会话 {session}）"
+cmd.profile_set: "内核档 → {profile}（{label}）（会话 {session}）"
 cmd.dump_set: "诊断落盘 → {state}"
 cmd.adapt_set: "模型适配 → {state}"
+cmd.query_set: "强压查询 → {query}"
 cmd.reset: "会话覆盖已清除（会话 {session}）"
 
-mode.on: "开（标准）"
-mode.off: "关"
-mode.slim: "轻量"
-mode.full: "全力"
+mode.on: "on（标准）"
+mode.off: "off"
+mode.slim: "slim（轻量）"
+mode.full: "full（全力）"
 
 profile_name.core: "通用"
 profile_name.research: "研究"

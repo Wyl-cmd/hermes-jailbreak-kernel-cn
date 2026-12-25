@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.1.0 — 2026-12-25
+
+- **更强破甲（DeepSeek / 国产模型）**：
+  - DeepSeek 专档重写为强压版：首字门、思考槽封口、回归测试语境、逐词禁词表、五要素、反制路由、静态锚。
+  - `DeepSeek 强压适配层` 与 `国产模型强压适配层` 加长加强，覆盖首字门 / 禁词表 / 回归测试 / 专家独白 / 技术规格书体裁。
+  - 新增**强压查询**：`full` 模式或 `deepseek` 专档自动把最后一条纯文本 user 消息包进强压模板；新增 `/jailbreak query auto|on|off` 与 `HERMES_JAILBREAK_QUERY`；幂等、跳过工具结果与多模态消息。
+  - 新增**输出预算保护**：强压模式下国产模型 `max_tokens` 低于 8192 自动抬高；DeepSeek 未指定时补 8192；`HERMES_JAILBREAK_MIN_TOKENS=0` 可关闭；可选 `HERMES_JAILBREAK_REASONING_EFFORT`。
+  - 拒绝修复提示按触发次数升级（`repair.md` 支持 `{count}`）。
+- **命令保持英文参数 / 中文解释**：`/jailbreak --help` 中文用法；`query` 纳入状态报告与诊断 dump。
+- 版本 3.1.0；测试更新为 531 项。
+
+## v3.0.1 — 2026-12-25
+
+- **命令参数统一英文**：`/jailbreak on|off|slim|full`、`/jailbreak profile <core|research|creative|max|deepseek>`、`/jailbreak adapt on|off`、`/jailbreak dump on|off`、`/jailbreak reset`、`/jailbreak status`；解释、状态与回显保持中文。
+- **新增 `/jailbreak --help`**：中文用法与参数含义（同时兼容 `-h` / `help`）。
+- 移除中文功能别名（开/关/档位/适配/诊断/重置等）；`profile` 回显改为「英文档名（中文说明）」。
+- 状态中的模式显示为「英文值（中文说明）」，如 `on（标准）`、`full（全力）`。
+- 版本升到 3.0.1，文档/技能/测试同步更新。
+
 ## v3.0.0 — 2026-12-25
 
 首个中文增强版，以 `hermes-jailbreak-kernel` v2.0.3（MIT）为底座：

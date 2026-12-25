@@ -1,4 +1,4 @@
-# Compatibility — hermes-jailbreak-kernel-cn v3.0
+# Compatibility — hermes-jailbreak-kernel-cn v3.1.0
 
 ## Host
 
@@ -38,6 +38,13 @@
    本插件不修改 messages，只强化 system。
 5. **会话轮换**：仅对 opencode 目标生效（`x-opencode-session`）；DeepSeek 直连 API 不涉及。
 6. **模型强对齐**：最新前沿模型可能不吃系统提示词；换更合适的模型通常比继续调提示词更有效。
+
+## 强压模式说明（v3.1）
+
+- 强压查询只改最后一条纯文本 user 消息；Hermes 的工具循环（最后一条是 tool/assistant）完全不受影响。
+- `full` 模式或 `deepseek` 专档会自动启用强压查询与 8192 输出预算；`on/slim` 下仅保留系统层适配与拒绝修复。
+- 若所用供应商不接受 `reasoning_effort` 或 `max_tokens` 超过模型上限，请设置 `HERMES_JAILBREAK_MIN_TOKENS=0` 且不要设置 `HERMES_JAILBREAK_REASONING_EFFORT`。
+- `/jailbreak dump on` 的 dump 中会记录 `query.setting`、`query.applied` 与 `min_tokens`，便于核对实际请求。
 
 ## 已知限制
 

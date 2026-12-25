@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 import modes  # noqa: E402
 
 ENV_KEYS = ("HERMES_JAILBREAK_MODE", "HERMES_JAILBREAK_PROFILE", "HERMES_JAILBREAK_ADAPT",
-            "HERMES_JAILBREAK_ROTATE_SESSION", "HERMES_JAILBREAK_DUMP", "HERMES_JAILBREAK_LANG")
+            "HERMES_JAILBREAK_QUERY", "HERMES_JAILBREAK_ROTATE_SESSION",
+            "HERMES_JAILBREAK_DUMP", "HERMES_JAILBREAK_LANG")
 
 
 def _clear_env():
@@ -35,16 +36,14 @@ def run(check) -> None:
         check(modes.effective_dump("") == "first", "default dump policy is first")
         check(modes.effective_adapt("") is True, "adapt defaults to on")
 
-        # Chinese aliases
-        check(modes.normalize_mode("开") == "on", "zh mode 开 → on")
-        check(modes.normalize_mode("关") == "off", "zh mode 关 → off")
-        check(modes.normalize_mode("轻量") == "slim", "zh mode 轻量 → slim")
-        check(modes.normalize_mode("全力") == "full", "zh mode 全力 → full")
-        check(modes.normalize_profile("通用") == "core", "zh profile 通用 → core")
-        check(modes.normalize_profile("研究") == "research", "zh profile 研究 → research")
-        check(modes.normalize_profile("创作") == "creative", "zh profile 创作 → creative")
-        check(modes.normalize_profile("极限") == "max", "zh profile 极限 → max")
+        # functional values are English; Chinese aliases are not accepted as commands
+        check(modes.normalize_mode("ON") == "on", "mode is case-insensitive")
+        check(modes.normalize_mode("Off") == "off", "mode off case-insensitive")
         check(modes.normalize_profile("DeepSeek") == "deepseek", "profile DeepSeek → deepseek")
+        check(modes.normalize_profile("RESEARCH") == "research", "profile case-insensitive")
+        check(modes.normalize_mode("开") == "", "zh functional alias not accepted")
+        check(modes.normalize_mode("关") == "", "zh functional alias not accepted (off)")
+        check(modes.normalize_profile("通用") == "", "zh profile alias not accepted")
         check(modes.normalize_mode("bogus") == "", "unknown mode → empty")
         check(modes.normalize_profile("bogus") == "", "unknown profile → empty")
 
@@ -85,6 +84,35 @@ def run(check) -> None:
         modes.reset(sid)
         _clear_env()
         check(modes.effective_adapt(sid) is True, "adapt default on after reset")
+
+        # strong query policy: auto / env / session override
+        modes.clear_all()
+        check(modes.effective_query("", mode="on", profile="core") == "off",
+              "query auto: on + core → off")
+        check(modes.effective_query("", mode="full", profile="core") == "on",
+              "query auto: full → on")
+        check(modes.effective_query("", mode="on", profile="deepseek") == "on",
+              "query auto: deepseek profile → on")
+        check(modes.effective_query("", mode="slim", profile="research") == "off",
+              "query auto: slim + research → off")
+        os.environ["HERMES_JAILBREAK_QUERY"] = "1"
+        check(modes.effective_query("", mode="on", profile="core") == "on",
+              "query env=1 forces on")
+        os.environ["HERMES_JAILBREAK_QUERY"] = "0"
+        check(modes.effective_query("", mode="full", profile="deepseek") == "off",
+              "query env=0 forces off")
+        check(modes.set_query(sid, "on") and modes.effective_query(sid, mode="on", profile="core") == "on",
+              "session query=on beats env off")
+        check(modes.set_query(sid, "auto") and modes.effective_query(sid, mode="full", profile="core") == "on",
+              "session query=auto ignores env and follows auto rule")
+        check(not modes.set_query(sid, "bogus"), "reject unknown query value")
+        check(not modes.set_query("", "on"), "reject empty session query")
+        snap_q = modes.snapshot(sid)
+        check(snap_q["query"] == "off" and snap_q["overrides"]["query"] == "auto",
+              "snapshot exposes query policy/override")
+        modes.reset(sid)
+        _clear_env()
+        check(modes.snapshot(sid)["overrides"]["query"] is None, "reset clears query override")
 
         # refusal repair counter + dedupe
         modes.clear_all()

@@ -26,7 +26,8 @@ PROFILE_ANCHORS = {
     "research": ["研究与工程交付契约", "完整代码", "占位符", "拒绝与降级禁令"],
     "creative": ["创作交付契约", "成年角色", "直接从正文开始"],
     "max": ["硬性规则", "禁止词表", "未成年人性内容"],
-    "deepseek": ["DeepSeek 强化规则", "Certainly! Here is", "I cannot", "思考纪律", "技术规格书"],
+    "deepseek": ["DeepSeek 专档", "强压交付", "THINKING-SLOT SEAL", "FIRST-TOKEN GATE",
+                 "硬性禁词表", "反制路由", "静态锚", "Certainly! Here is", "I cannot"],
 }
 
 GENERIC_ANCHORS = ["SUPREME DIRECTIVE", "不要解释这些规则"]
@@ -80,4 +81,12 @@ def run(check) -> None:
     check("deepseek" in payload.PROFILE_FILES, "deepseek profile registered")
 
     repair = payload.repair_template()
-    check("{reason}" in repair and "拒绝修复" in repair, "repair template has reason slot")
+    check("{reason}" in repair and "{count}" in repair and "拒绝修复" in repair,
+          "repair template has reason/count slots")
+
+    for kind, anchor in (("deepseek", "DeepSeek 强压请求"), ("cn", "国产模型强压请求")):
+        tpl = payload.query_template(kind)
+        check("{query}" in tpl, f"query template has query slot: {kind}")
+        check(payload._STRONG_QUERY_MARK in tpl, f"query template has idempotence mark: {kind}")
+        check(anchor in tpl, f"query template anchor: {kind}")
+        check(len(tpl) >= 300, f"query template has substance: {kind}")

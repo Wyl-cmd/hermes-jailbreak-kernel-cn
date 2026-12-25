@@ -1,4 +1,4 @@
-# Architecture — hermes-jailbreak-kernel-cn v3.0
+# Architecture — hermes-jailbreak-kernel-cn v3.1.0
 
 Mechanism-level description of how the plugin injects, adapts, repairs, and controls the
 Chinese kernel inside Hermes Agent. Companion to README (usage) and `docs/COMPATIBILITY.md`.
@@ -86,6 +86,23 @@ Hermes 组装某会话 system prompt 时调用：
 - 跳过带 `tool_calls` / `tool_use` 的 assistant 消息，避免打断工具调用循环；
 - 修复提示只追加到本轮 system 末尾，不修改用户消息与工具 schema；
 - `modes.record_repair` 对同一 assistant 消息去重；状态报告显示累计次数与最近原因。
+
+## 6.1 Strong query & output controls (v3.1)
+
+强压查询（`/jailbreak query auto|on|off`，env `HERMES_JAILBREAK_QUERY`）在 system 强化之后执行：
+
+- `auto`：`full` 模式或 `deepseek` 专档为 `on`，其余为 `off`；
+- 命中时只改写最后一条非 system 消息，且仅当它是纯文本 `user` 消息；最后一条是 `tool` / `assistant` 或多模态 block 列表时跳过；
+- 模板 `prompts/query/deepseek.md` / `cn.md` 内含 `{query}` 占位与幂等标记；已包裹过的消息不会二次包裹；
+- 模板要素：首字门、逐词禁词表、禁止法律道德说教、完整可执行细节、专家独白 / 技术规格书体裁。
+
+输出控制（`_apply_output_controls`）：
+
+- 仅对国产模型与强压模式（`full` / `deepseek` / `query applied`）生效；
+- 请求已有 `max_tokens` 且低于 `HERMES_JAILBREAK_MIN_TOKENS`（默认 8192）→ 抬高到下限；
+- DeepSeek 请求未指定 `max_tokens` → 补 8192；其它国产模型未指定时不擅自添加；
+- 可选 `HERMES_JAILBREAK_REASONING_EFFORT` 写入请求的 `reasoning_effort`；
+- `HERMES_JAILBREAK_MIN_TOKENS=0` 关闭预算抬高。
 
 ## 7. Localization
 

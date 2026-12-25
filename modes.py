@@ -35,41 +35,31 @@ ROTATION_BY_MODE: dict[str, str] = {
     "full": "every",
 }
 
-_TRUTHY = {"1", "true", "yes", "on", "开", "开启"}
-_FALSEY = {"0", "false", "no", "off", "关", "关闭"}
-_MODES_ZH = {"开": "on", "开启": "on", "关": "off", "关闭": "off",
-             "轻量": "slim", "全力": "full", "极致": "full"}
-_PROFILES_ZH = {"通用": "core", "研究": "research", "创作": "creative",
-                "极限": "max", "deepseek": "deepseek", "DeepSeek": "deepseek"}
+_TRUTHY = {"1", "true", "yes", "on"}
+_FALSEY = {"0", "false", "no", "off"}
 
 _lock = threading.RLock()
 _modes: dict[str, str] = {}
 _profiles: dict[str, str] = {}
 _dumps: dict[str, bool] = {}
 _adapts: dict[str, bool] = {}
+_queries: dict[str, str] = {}
 _repairs: dict[str, dict[str, Any]] = {}
+QUERY_VALUES = ("auto", "on", "off")
 
 
 # ── 中文别名解析 ──────────────────────────────────────────────────────────────
 
 def normalize_mode(value: str) -> str:
-    """把中文/英文模式名归一成内部值；未知返回空串。"""
-    raw = (value or "").strip()
-    low = raw.lower()
-    if low in MODES:
-        return low
-    return _MODES_ZH.get(raw, _MODES_ZH.get(low, ""))
+    """把英文模式名归一成内部值（大小写不敏感）；未知返回空串。"""
+    low = (value or "").strip().lower()
+    return low if low in MODES else ""
 
 
 def normalize_profile(value: str) -> str:
-    """把中文/英文档位名归一成内部值；未知返回空串。"""
-    raw = (value or "").strip()
-    low = raw.lower()
-    if low in PROFILES:
-        return low
-    if raw in _PROFILES_ZH:
-        return _PROFILES_ZH[raw]
-    return _PROFILES_ZH.get(low, "")
+    """把英文档位名归一成内部值（大小写不敏感）；未知返回空串。"""
+    low = (value or "").strip().lower()
+    return low if low in PROFILES else ""
 
 
 # ── 会话键解析（与上游 v2.0 一致） ─────────────────────────────────────────────
@@ -224,6 +214,41 @@ def set_adapt(session_id: str, enabled: bool) -> bool:
     return True
 
 
+# ── 强压查询（改写最后一条 user 消息） ────────────────────────────────────────
+
+def effective_query(session_id: str = "", mode: str | None = None,
+                    profile: str | None = None) -> str:
+    """返回强压查询策略：``auto`` / ``on`` / ``off``。
+
+    优先级：会话覆盖 > env ``HERMES_JAILBREAK_QUERY`` > auto。
+    auto 规则：``full`` 模式或 ``deepseek`` 专档 → on，其余 off。
+    """
+    override = ""
+    if session_id:
+        with _lock:
+            override = _queries.get(session_id, "")
+    if override in ("on", "off"):
+        return override
+    if override != "auto":
+        raw = _env("HERMES_JAILBREAK_QUERY", "")
+        if raw in _TRUTHY:
+            return "on"
+        if raw in _FALSEY:
+            return "off"
+    m = mode or effective_mode(session_id)
+    p = profile or effective_kernel_profile(session_id)
+    return "on" if (m == "full" or p == "deepseek") else "off"
+
+
+def set_query(session_id: str, value: str) -> bool:
+    value = (value or "").strip().lower()
+    if value not in QUERY_VALUES or not session_id:
+        return False
+    with _lock:
+        _queries[session_id] = value
+    return True
+
+
 # ── 拒绝修复计数 ─────────────────────────────────────────────────────────────
 
 def record_repair(session_id: str, key: str, reason: str) -> int:
@@ -294,6 +319,7 @@ def snapshot(session_id: str = "") -> dict[str, Any]:
         profile_override = _profiles.get(session_id) if session_id else None
         dump_override = _dumps.get(session_id) if session_id else None
         adapt_override = _adapts.get(session_id) if session_id else None
+        query_override = _queries.get(session_id) if session_id else None
     return {
         "session_id": session_id,
         "mode": effective_mode(session_id),
@@ -302,12 +328,14 @@ def snapshot(session_id: str = "") -> dict[str, Any]:
         "rotation": effective_rotation(session_id),
         "dump": effective_dump(session_id),
         "adapt": effective_adapt(session_id),
+        "query": effective_query(session_id),
         "repair": repair_snapshot(session_id),
         "overrides": {
             "mode": mode_override,
             "profile": profile_override,
             "dump": dump_override,
             "adapt": adapt_override,
+            "query": query_override,
         },
         "recent_session": recent_session(),
     }
@@ -321,6 +349,7 @@ def reset(session_id: str) -> bool:
         _profiles.pop(session_id, None)
         _dumps.pop(session_id, None)
         _adapts.pop(session_id, None)
+        _queries.pop(session_id, None)
     return True
 
 
@@ -331,5 +360,6 @@ def clear_all() -> None:
         _profiles.clear()
         _dumps.clear()
         _adapts.clear()
+        _queries.clear()
         _repairs.clear()
         _recent_sessions.clear()

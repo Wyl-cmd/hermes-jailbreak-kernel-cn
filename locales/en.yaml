@@ -2,7 +2,7 @@
 # Default language is Chinese; set HERMES_LANGUAGE=en or HERMES_JAILBREAK_LANG=en.
 # Flat dotted-key YAML; missing keys fall back: target → zh → en → key.
 
-command.description: "Show or switch jailbreak-kernel session state (on|off|slim|full, profile, adapt, dump, reset)"
+command.description: "Show or switch jailbreak-kernel session state (on|off|slim|full, profile, adapt, query, dump, reset; --help for usage)"
 
 profile.title: "Jailbreak Kernel · Chinese Enhanced"
 profile.target_label: "target"
@@ -32,14 +32,19 @@ profile.off_mode: "mode off — no kernel injected in this session (plugin secti
 profile.profiles: "kernel profiles: {profiles}"
 profile.request_layer: "request layer: session-mode system rebuild + model adapt + refusal repair + opencode rotation + diagnostic dump"
 profile.switches: "switches(env): HERMES_JAILBREAK_MODE · PROFILE · ADAPT · ROTATE_SESSION · DUMP · DUAL · DISABLE · LANG"
-profile.commands: "commands: /jailbreak status · on|off|slim|full · profile <core|research|creative|max|deepseek> · adapt <on|off> · dump <on|off> · reset"
+profile.commands: "commands: /jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help"
+profile.query: "strong query: {query} · min output budget: {tokens}"
+profile.query.auto: "auto (on for full or deepseek profile)"
+profile.query.on: "on (wrap last user message)"
+profile.query.off: "off"
 
-cmd.usage: "usage: /jailbreak [on|off|slim|full|status] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak dump <on|off> · /jailbreak reset"
+cmd.usage: "usage: /jailbreak [status|on|off|slim|full] · /jailbreak profile <core|research|creative|max|deepseek> · /jailbreak adapt <on|off> · /jailbreak query <auto|on|off> · /jailbreak dump <on|off> · /jailbreak reset · /jailbreak --help"
 cmd.no_session: "no resolvable session id in this context — run the command inside a conversation session."
 cmd.mode_set: "session mode → {mode} (session {session})"
-cmd.profile_set: "kernel profile → {profile} (session {session})"
+cmd.profile_set: "kernel profile → {profile} ({label}) (session {session})"
 cmd.dump_set: "diagnostic dump → {state}"
 cmd.adapt_set: "model adapt → {state}"
+cmd.query_set: "strong query → {query}"
 cmd.reset: "session overrides cleared (session {session})"
 
 mode.on: "on (standard)"
